@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "playerlatency",
+  "version": "${version}",
+  "name": "KXC's service",
+  "description": "按玩家自定义延迟：真实网络延迟注入、显示 ping 覆盖，以及同端口 Web 控制台。",
+  "authors": ["yanchi"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.yanchi.playerlatency.fabric.PlayerLatencyFabric"]
+  },
+  "mixins": ["playerlatency.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.14.21",
+    "minecraft": ">=1.20 <1.21",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
+}

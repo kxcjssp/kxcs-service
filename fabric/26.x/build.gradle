@@ -1,0 +1,41 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.20.2'
+    id 'java'
+}
+
+version = '0.1.3'
+group = 'com.yanchi'
+
+base {
+    archivesName = 'kxcs-service-fabric-26.x'
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.4.1'
+    // 26.x 起 MC 不再混淆，无需 mappings 依赖，也不再需要 modImplementation
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.170.1+26.4.1'
+}
+
+sourceSets {
+    main {
+        java.srcDirs += ['../../common/src/main/java', '../shared/src/main/java']
+        resources.srcDirs += ['../../common/src/main/resources']
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.encoding = 'UTF-8'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand version: project.version
+    }
+}

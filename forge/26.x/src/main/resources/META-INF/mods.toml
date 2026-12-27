@@ -1,0 +1,25 @@
+modLoader="javafml"
+loaderVersion="[68,)"
+license="MIT"
+
+[[mods]]
+modId="playerlatency"
+version="${version}"
+displayName="KXC's service"
+authors="yanchi"
+displayTest="IGNORE_ALL_VERSION"
+description='''按玩家自定义延迟：真实网络延迟注入、显示 ping 覆盖，以及同端口 Web 控制台。'''
+
+[[dependencies.playerlatency]]
+    modId="forge"
+    mandatory=true
+    versionRange="[68,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.playerlatency]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[26,27)"
+    ordering="NONE"
+    side="BOTH"

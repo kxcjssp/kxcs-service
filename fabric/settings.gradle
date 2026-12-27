@@ -1,0 +1,13 @@
+pluginManagement {
+    repositories {
+        maven { url = uri('https://maven.fabricmc.net/') }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'player-latency-fabric'
+include 'v1_20', 'v1_21', 'v26'
+project(':v1_20').projectDir = file('1.20.x')
+project(':v1_21').projectDir = file('1.21.x')
+project(':v26').projectDir = file('26.x')

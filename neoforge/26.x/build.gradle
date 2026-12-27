@@ -1,0 +1,65 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.152'
+}
+
+version = '0.1.3'
+group = 'com.yanchi'
+base.archivesName = 'kxcs-service-neoforge-26.x'
+
+neoForge {
+    version = '26.4.1.7-beta'
+    runs {
+        client {
+            client()
+        }
+        server {
+            server()
+        }
+    }
+    mods {
+        playerlatency {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+repositories {
+    maven { url = uri('https://maven.creeperhost.net/') }
+    mavenCentral()
+}
+
+// 通过 Gradle 解析并注入 NFRT 工具清单，避免 NFRT 直连不可达的 maven.neoforged.net
+configurations.configureEach { cfg ->
+    if (cfg.name.startsWith('neoFormRuntimeDependencies')) {
+        cfg.dependencies.add(project.dependencies.create('net.neoforged.installertools:binarypatcher:2.1.2:fatjar'))
+    }
+}
+
+sourceSets {
+    main {
+        java.srcDirs += ['../../common/src/main/java', '../shared/src/main/java']
+        resources.srcDirs += ['../../common/src/main/resources']
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand version: project.version
+    }
+    filesMatching('pack.mcmeta') {
+        expand mod_id: 'playerlatency'
+    }
+}
+
+tasks.named('jar', Jar) {
+    manifest {
+        attributes(['MixinConfigs': 'playerlatency.mixins.json'])
+    }
+}

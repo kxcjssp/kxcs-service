@@ -1,0 +1,19 @@
+# Gradle 构建与缓存
+.gradle/
+**/.gradle/
+build/
+**/build/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# 运行目录与测试存档
+run/
+**/run/
+
+# 截图与系统文件
+.screenshots/
+.DS_Store
+Thumbs.db
