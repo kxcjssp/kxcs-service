@@ -18,11 +18,11 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 
 | 版本线 | 基准版本 | Fabric | Forge | NeoForge |
 | --- | --- | --- | --- | --- |
-| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-0.1.3.jar` | `kxcs-service-forge-1.20.x-0.1.3.jar` | `kxcs-service-neoforge-1.20.x-0.1.3.jar` |
-| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.1.3.jar` | `kxcs-service-forge-1.21.x-0.1.3.jar` | `kxcs-service-neoforge-1.21.x-0.1.3.jar` |
-| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.1.3.jar` | `kxcs-service-forge-26.x-0.1.3.jar` | `kxcs-service-neoforge-26.x-0.1.3.jar` |
+| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-0.1.4.jar` | `kxcs-service-forge-1.20.x-0.1.4.jar` | `kxcs-service-neoforge-1.20.x-0.1.4.jar` |
+| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.1.4.jar` | `kxcs-service-forge-1.21.x-0.1.4.jar` | `kxcs-service-neoforge-1.21.x-0.1.4.jar` |
+| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.1.4.jar` | `kxcs-service-forge-26.x-0.1.4.jar` | `kxcs-service-neoforge-26.x-0.1.4.jar` |
 
-发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.1.3-all-loaders.zip`。
+发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.1.4-all-loaders.zip`。
 
 ## 安装
 
@@ -111,7 +111,7 @@ common/    纯 Java 核心：配置、会话管理、命令解析、Netty 延迟
 fabric/    Fabric 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 forge/     Forge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 neoforge/  NeoForge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
-dist/      构建好的 0.1.3 发布 jar 与汇总压缩包
+dist/      构建好的 0.1.4 发布 jar 与汇总压缩包
 ```
 
 ## 验证情况与注意事项

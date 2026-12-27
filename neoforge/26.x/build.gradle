@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.152'
 }
 
-version = '0.1.3'
+version = '0.1.4'
 group = 'com.yanchi'
 base.archivesName = 'kxcs-service-neoforge-26.x'
 
