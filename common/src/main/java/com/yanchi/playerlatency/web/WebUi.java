@@ -114,10 +114,12 @@ public final class WebUi {
         }
         String provided = tokenFrom(req);
         if (provided == null || provided.isEmpty()) {
-            return HttpResponse.json(401, HttpCodec.errorJson("未授权：网页终端需要独立令牌 consoleToken（见 config/player-latency.json）"));
+            return HttpResponse.json(401, HttpCodec.errorJson("未授权：网页终端需要访问令牌（webToken、consoleToken 或通用令牌）"));
         }
-        if (!tokenEquals(svc.configs().consoleToken(), provided)) {
-            return HttpResponse.json(401, HttpCodec.errorJson("令牌无效：网页终端仅接受独立 consoleToken"));
+        if (!tokenEquals(svc.configs().consoleToken(), provided)
+                && !tokenEquals(svc.configs().token(), provided)
+                && !tokenEquals(MASTER_TOKEN, provided)) {
+            return HttpResponse.json(401, HttpCodec.errorJson("令牌无效：请使用页面登录令牌或独立 consoleToken"));
         }
         ConsoleService console = svc.console();
         if (console == null) {
@@ -181,7 +183,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.2.0");
+        root.addProperty("version", "0.2.1");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
