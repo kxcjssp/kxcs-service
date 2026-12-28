@@ -51,6 +51,11 @@ public final class ForgePlatform implements Platform {
     }
 
     @Override
+    public Object gameRulesHandle() {
+        return invoke(server, "getGameRules", "m_129900_");
+    }
+
+    @Override
     public java.util.concurrent.CompletableFuture<Boolean> executeServerCommand(String command) {
         java.util.concurrent.CompletableFuture<Boolean> future = new java.util.concurrent.CompletableFuture<>();
         try {

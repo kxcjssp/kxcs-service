@@ -3,6 +3,7 @@ package com.yanchi.playerlatency.core;
 import com.yanchi.playerlatency.config.ConfigManager;
 import com.yanchi.playerlatency.config.LatencyConfig;
 import com.yanchi.playerlatency.console.ConsoleService;
+import com.yanchi.playerlatency.game.GameRulesService;
 import com.yanchi.playerlatency.model.LatencyMode;
 import com.yanchi.playerlatency.model.PlayerProfile;
 import com.yanchi.playerlatency.netty.LatencyChannelHandler;
@@ -30,6 +31,7 @@ public final class LatencyService {
 
     private final Platform platform;
     private final ConfigManager configs;
+    private final GameRulesService gameRules;
     private final Map<UUID, PlayerSession> sessions = new ConcurrentHashMap<>();
     private final AtomicBoolean warnedNoPingField = new AtomicBoolean(false);
     private final AtomicBoolean warnedNoChannel = new AtomicBoolean(false);
@@ -39,6 +41,7 @@ public final class LatencyService {
     private LatencyService(Platform platform) {
         this.platform = platform;
         this.configs = new ConfigManager(platform.configDir());
+        this.gameRules = new GameRulesService(platform);
     }
 
     public static synchronized void start(Platform platform) {
@@ -120,6 +123,10 @@ public final class LatencyService {
 
     public ConsoleService console() {
         return console;
+    }
+
+    public GameRulesService gameRules() {
+        return gameRules;
     }
 
     // ---------------- 玩家会话 ----------------

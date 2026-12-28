@@ -9,6 +9,7 @@ import com.yanchi.playerlatency.config.LatencyConfig;
 import com.yanchi.playerlatency.console.ConsoleService;
 import com.yanchi.playerlatency.core.LatencyService;
 import com.yanchi.playerlatency.core.PlayerEntry;
+import com.yanchi.playerlatency.game.GameRulesService;
 import com.yanchi.playerlatency.model.LatencyMode;
 import com.yanchi.playerlatency.model.PlayerProfile;
 
@@ -55,6 +56,15 @@ public final class WebUi {
                 }
                 if ("DELETE".equals(req.method)) {
                     return deletePlayer(svc, req);
+                }
+                return HttpResponse.json(405, HttpCodec.errorJson("方法不允许"));
+            }
+            if (path.equals("/api/gamerules")) {
+                if ("GET".equals(req.method)) {
+                    return HttpResponse.json(200, gameRulesJson(svc));
+                }
+                if ("POST".equals(req.method)) {
+                    return saveGameRule(svc, req);
                 }
                 return HttpResponse.json(405, HttpCodec.errorJson("方法不允许"));
             }
@@ -183,7 +193,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.2.1");
+        root.addProperty("version", "0.2.2");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -218,6 +228,48 @@ public final class WebUi {
         }
         root.add("players", arr);
         return root.toString();
+    }
+
+    private static String gameRulesJson(LatencyService svc) {
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        JsonArray arr = new JsonArray();
+        List<GameRulesService.Entry> rules = svc.gameRules().list();
+        for (GameRulesService.Entry e : rules) {
+            JsonObject o = new JsonObject();
+            o.addProperty("id", e.id());
+            o.addProperty("label", e.label());
+            o.addProperty("group", e.group());
+            o.addProperty("value", e.value());
+            arr.add(o);
+        }
+        root.add("rules", arr);
+        return root.toString();
+    }
+
+    private static HttpResponse saveGameRule(LatencyService svc, HttpRequest req) {
+        JsonObject o;
+        try {
+            JsonElement el = JsonParser.parseString(new String(req.body, StandardCharsets.UTF_8));
+            if (!el.isJsonObject()) {
+                return HttpResponse.json(400, HttpCodec.errorJson("请求体必须是 JSON 对象"));
+            }
+            o = el.getAsJsonObject();
+        } catch (Exception e) {
+            return HttpResponse.json(400, HttpCodec.errorJson("JSON 格式错误"));
+        }
+        if (!o.has("id") || o.get("id").isJsonNull()) {
+            return HttpResponse.json(400, HttpCodec.errorJson("缺少 id"));
+        }
+        if (!o.has("value") || o.get("value").isJsonNull()) {
+            return HttpResponse.json(400, HttpCodec.errorJson("缺少 value"));
+        }
+        try {
+            svc.gameRules().set(o.get("id").getAsString(), o.get("value").getAsBoolean());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return HttpResponse.json(400, HttpCodec.errorJson(e.getMessage()));
+        }
+        return HttpResponse.json(200, gameRulesJson(svc));
     }
 
     private static HttpResponse savePlayer(LatencyService svc, HttpRequest req) {

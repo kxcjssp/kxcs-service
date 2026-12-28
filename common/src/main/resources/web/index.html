@@ -119,6 +119,28 @@
   details.add { margin-top: 16px; }
   details.add summary { cursor: pointer; font-weight: 600; }
   .add-row { display: grid; grid-template-columns: 2fr 1fr auto; gap: 10px; margin-top: 12px; align-items: end; }
+  .game-panel { margin-bottom: 16px; }
+  .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+  .panel-title { font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .hot-badge { font-size: 11px; font-weight: 600; color: var(--ok); background: var(--ok-bg); border-radius: 999px; padding: 1px 8px; }
+  .panel-desc { color: var(--muted); font-size: 12px; margin: 4px 0 12px; }
+  .rules-summary { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .rules-groups { display: flex; flex-direction: column; gap: 14px; }
+  .rule-group-title { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 6px; letter-spacing: .02em; }
+  .rules-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+  .rule-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--muted-card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .rule-info { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+  .rule-label { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rule-id { color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toggle { position: relative; width: 42px; height: 24px; flex: 0 0 auto; display: inline-block; cursor: pointer; }
+  .toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .toggle .slider { position: absolute; inset: 0; background: var(--off-bg); border: 1px solid var(--border); border-radius: 999px; transition: background .15s ease, border-color .15s ease; cursor: pointer; }
+  .toggle .slider::before { content: ""; position: absolute; width: 18px; height: 18px; left: 2px; top: 2px; border-radius: 50%; background: var(--card); box-shadow: 0 1px 2px rgba(16, 24, 40, .25); transition: transform .15s ease; }
+  .toggle input:checked + .slider { background: var(--accent); border-color: var(--accent); }
+  .toggle input:checked + .slider::before { transform: translateX(18px); background: #fff; }
+  .toggle input:focus-visible + .slider { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
+  .toggle input:disabled + .slider { opacity: .6; cursor: default; }
+  .rules-empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
   .console-panel { margin-bottom: 16px; }
   .terminal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
   .terminal-head strong { font-size: 15px; }
@@ -187,6 +209,16 @@
 
   <main id="app" hidden>
     <section class="limits" id="limits"></section>
+    <section class="card game-panel" id="gamePanel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">游戏配置 <span class="hot-badge">热生效</span> <span class="rules-summary" id="rulesSummary"></span></div>
+          <div class="panel-desc">开关会立即应用到当前世界并写入存档，无需重启；仅列出布尔型游戏规则（Gamerule）。</div>
+        </div>
+        <button id="rulesRefreshBtn" type="button">刷新规则</button>
+      </div>
+      <div class="rules-groups" id="rulesGroups"></div>
+    </section>
     <section class="card console-panel" id="consolePanel" hidden>
       <div class="terminal-head">
         <strong>服务端终端</strong>
@@ -232,6 +264,7 @@
   var consolePolling = false;
   var consoleHistory = [];
   var consoleHistIdx = -1;
+  var gameRules = [];
 
   function toast(msg) {
     var t = $('#toast');
@@ -508,6 +541,79 @@
     return card;
   }
 
+  function renderGameRules() {
+    var box = $('#rulesGroups');
+    box.innerHTML = '';
+    var summary = $('#rulesSummary');
+    if (!gameRules.length) {
+      summary.textContent = '';
+      box.appendChild(el('div', 'rules-empty', '当前世界没有可显示的游戏规则（或服务端尚未就绪）。'));
+      return;
+    }
+    var enabled = gameRules.filter(function (r) { return r.value; }).length;
+    summary.textContent = '共 ' + gameRules.length + ' 项 · 已开启 ' + enabled + ' 项';
+    var groups = [];
+    var map = {};
+    gameRules.forEach(function (r) {
+      var g = r.group || '其他';
+      if (!map[g]) { map[g] = []; groups.push(g); }
+      map[g].push(r);
+    });
+    groups.forEach(function (g) {
+      var sec = el('div', 'rule-group');
+      sec.appendChild(el('div', 'rule-group-title', g));
+      var grid = el('div', 'rules-grid');
+      map[g].forEach(function (r) {
+        var row = el('div', 'rule-row');
+        var info = el('div', 'rule-info');
+        info.appendChild(el('div', 'rule-label', r.label || r.id));
+        info.appendChild(el('div', 'rule-id', r.id));
+        row.appendChild(info);
+        var tog = el('label', 'toggle');
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!r.value;
+        cb.setAttribute('aria-label', r.label || r.id);
+        var slider = el('span', 'slider');
+        tog.appendChild(cb);
+        tog.appendChild(slider);
+        cb.addEventListener('change', async function () {
+          var target = cb.checked;
+          cb.disabled = true;
+          try {
+            var data = await api('/api/gamerules', { method: 'POST', body: JSON.stringify({ id: r.id, value: target }) });
+            gameRules = (data && data.rules) || [];
+            renderGameRules();
+            toast('已' + (target ? '开启' : '关闭') + '：' + (r.label || r.id));
+          } catch (e) {
+            cb.checked = !target;
+            cb.disabled = false;
+            if (e.message !== 'unauthorized') toast('修改失败: ' + e.message);
+          }
+        });
+        row.appendChild(tog);
+        grid.appendChild(row);
+      });
+      sec.appendChild(grid);
+      box.appendChild(sec);
+    });
+  }
+
+  async function loadGameRules(notify) {
+    try {
+      var data = await api('/api/gamerules');
+      gameRules = (data && data.rules) || [];
+      renderGameRules();
+      if (notify) toast('游戏规则已刷新');
+    } catch (e) {
+      if (e.message === 'unauthorized') return;
+      var box = $('#rulesGroups');
+      box.innerHTML = '';
+      box.appendChild(el('div', 'rules-empty', '读取游戏规则失败: ' + e.message));
+      if (notify) toast('刷新失败: ' + e.message);
+    }
+  }
+
   function render() {
     if (!state) return;
     var port = state.port > 0 ? state.port : '未开放';
@@ -527,6 +633,7 @@
     state = await api('/api/state');
     showApp();
     render();
+    await loadGameRules(false);
     if (showError) toast('已刷新');
   }
 
@@ -595,6 +702,8 @@
       btn.disabled = false;
     }
   });
+
+  $('#rulesRefreshBtn').addEventListener('click', function () { loadGameRules(true); });
 
   $('#consoleSend').addEventListener('click', sendConsoleCommand);
   $('#consoleInput').addEventListener('keydown', function (e) {
