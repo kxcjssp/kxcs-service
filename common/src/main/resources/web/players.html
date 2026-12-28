@@ -269,20 +269,7 @@
           </label>
           <label class="field">
             <span class="label">数量</span>
-            <select id="countSelect">
-              <option value="1">1</option>
-              <option value="2">2</option>
-              <option value="4">4</option>
-              <option value="8">8</option>
-              <option value="16">16</option>
-              <option value="32">32</option>
-              <option value="48">48</option>
-              <option value="64" selected>64</option>
-              <option value="128">128</option>
-              <option value="256">256</option>
-              <option value="512">512</option>
-              <option value="999">999</option>
-            </select>
+            <input id="countSelect" type="number" min="1" max="9999" step="1" value="64" inputmode="numeric" placeholder="1 ~ 9999">
           </label>
         </div>
         <div class="ench-grid" id="enchGrid"></div>
@@ -547,8 +534,20 @@
     return out;
   }
 
+  $('#countSelect').addEventListener('blur', function () {
+    var raw = Math.floor(Number($('#countSelect').value));
+    if (!raw || raw < 1) raw = 1;
+    if (raw > 9999) raw = 9999;
+    $('#countSelect').value = String(raw);
+  });
   $('#giveBtn').addEventListener('click', function () {
-    runAction({ action: 'give', args: { item: $('#itemSelect').value, count: Number($('#countSelect').value), enchants: collectEnchants() } }, '给予物品');
+    var raw = Math.floor(Number($('#countSelect').value));
+    if (!isFinite(raw) || raw < 1 || raw > 9999) {
+      showResult('数量必须是 1 ~ 9999 之间的整数。');
+      KXC.toast('数量不合法（1 ~ 9999）');
+      return;
+    }
+    runAction({ action: 'give', args: { item: $('#itemSelect').value, count: raw, enchants: collectEnchants() } }, '给予物品');
   });
   $('#kickBtn').addEventListener('click', function () {
     runAction({ action: 'kick', args: { reason: $('#kickReasonSelect').value } }, '踢出玩家');
