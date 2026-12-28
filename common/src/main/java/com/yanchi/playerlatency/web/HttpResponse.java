@@ -24,6 +24,14 @@ public final class HttpResponse {
         return new HttpResponse(200, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8));
     }
 
+    public static HttpResponse css(String css) {
+        return new HttpResponse(200, "text/css; charset=utf-8", css.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static HttpResponse js(String js) {
+        return new HttpResponse(200, "application/javascript; charset=utf-8", js.getBytes(StandardCharsets.UTF_8));
+    }
+
     public static HttpResponse text(int status, String text) {
         return new HttpResponse(status, "text/plain; charset=utf-8", text.getBytes(StandardCharsets.UTF_8));
     }

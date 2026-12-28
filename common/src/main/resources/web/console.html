@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>服务端终端 · KXC's service 控制台</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>KXC's service 控制台</h1>
+      <p class="sub" id="serverInfo">与游戏共用端口 · 正在读取状态…</p>
+    </div>
+    <div class="top-actions">
+      <button id="refreshBtn" hidden>刷新</button>
+      <button id="reloadBtn" hidden>重载配置</button>
+      <button id="logoutBtn" hidden>更换令牌</button>
+    </div>
+  </header>
+  <nav class="pages">
+    <a href="/">状态</a>
+    <a href="/latency">延迟管理</a>
+    <a href="/game">游戏配置</a>
+    <a href="/console" class="active">服务端终端</a>
+  </nav>
+  <section id="authPanel" class="card">
+    <h2>输入访问令牌</h2>
+    <p>令牌在服务器启动日志里打印，也可在 config/player-latency.json 的 webToken 查看。</p>
+    <div class="auth-row">
+      <input id="tokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="webToken">
+      <button id="connectBtn" class="primary">连接</button>
+    </div>
+    <div class="msg" id="authMsg"></div>
+  </section>
+  <main id="app" hidden>
+    <section class="card console-panel" id="consolePanel">
+      <div class="terminal-head">
+        <strong>服务端终端</strong>
+        <label class="switch"><input id="consoleAutoScroll" type="checkbox" checked><span>自动滚动</span></label>
+      </div>
+      <div class="terminal-hint">实时查看服务端日志并执行服务端命令。使用当前登录令牌（或配置中的 consoleToken）即可访问，默认仅允许本机访问。</div>
+      <pre id="consoleOut" class="console-out"></pre>
+      <div class="console-form">
+        <input id="consoleInput" type="text" placeholder="输入服务端命令，例如 say hello 或 list" autocomplete="off" spellcheck="false">
+        <button id="consoleSend" class="primary">发送</button>
+        <button id="consoleClear" type="button">清空</button>
+      </div>
+      <div id="consoleStatus" class="console-status"></div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = KXC.$;
+  var el = KXC.el;
+
+  var consoleCursor = 0;
+  var consoleTimer = null;
+  var consolePolling = false;
+  var consoleHistory = [];
+  var consoleHistIdx = -1;
+
+  function stopConsole() {
+    if (consoleTimer) { clearTimeout(consoleTimer); consoleTimer = null; }
+    consolePolling = false;
+  }
+
+  function appendConsoleLine(text, cls) {
+    var out = $('#consoleOut');
+    var row = document.createElement('div');
+    if (cls) row.className = cls;
+    row.textContent = text;
+    out.appendChild(row);
+    while (out.childNodes.length > 1200) out.removeChild(out.firstChild);
+    if ($('#consoleAutoScroll').checked) out.scrollTop = out.scrollHeight;
+  }
+
+  function scheduleConsole(delay) {
+    if (consoleTimer) clearTimeout(consoleTimer);
+    consoleTimer = setTimeout(pollConsole, delay);
+  }
+
+  async function pollConsole() {
+    consoleTimer = null;
+    if (!KXC.getToken() || $('#app').hidden || consolePolling) return;
+    consolePolling = true;
+    try {
+      var data = await KXC.api('/api/console/logs?since=' + consoleCursor);
+      var lines = data.lines || [];
+      lines.forEach(function (line) { appendConsoleLine(line.text || ''); });
+      if (data.cursor !== undefined && data.cursor !== null) consoleCursor = data.cursor;
+      $('#consoleStatus').textContent = '';
+      scheduleConsole(600);
+    } catch (e) {
+      if (e.message === 'unauthorized') { consolePolling = false; return; }
+      $('#consoleStatus').textContent = '终端连接失败: ' + e.message;
+      scheduleConsole(1800);
+    } finally {
+      consolePolling = false;
+    }
+  }
+
+  function startConsole() {
+    if (consoleTimer || consolePolling) return;
+    pollConsole();
+  }
+
+  async function sendConsoleCommand() {
+    var input = $('#consoleInput');
+    var cmd = input.value.trim();
+    if (!cmd) return;
+    input.value = '';
+    if (consoleHistory[consoleHistory.length - 1] !== cmd) consoleHistory.push(cmd);
+    if (consoleHistory.length > 100) consoleHistory.shift();
+    consoleHistIdx = consoleHistory.length;
+    appendConsoleLine('> ' + cmd, 'sys');
+    var btn = $('#consoleSend');
+    btn.disabled = true;
+    try {
+      var data = await KXC.api('/api/console/exec', { method: 'POST', body: JSON.stringify({ command: cmd }) });
+      if (data && data.message && data.message !== '已执行') {
+        appendConsoleLine('[终端] ' + data.message, 'sys');
+      }
+      $('#consoleStatus').textContent = '';
+    } catch (e) {
+      if (e.message !== 'unauthorized') {
+        $('#consoleStatus').textContent = '执行失败: ' + e.message;
+        appendConsoleLine('[错误] ' + e.message, 'sys');
+      }
+    } finally {
+      btn.disabled = false;
+      input.focus();
+    }
+  }
+
+  $('#consoleSend').addEventListener('click', sendConsoleCommand);
+  $('#consoleInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      sendConsoleCommand();
+    } else if (e.key === 'ArrowUp') {
+      if (!consoleHistory.length) return;
+      e.preventDefault();
+      consoleHistIdx = Math.max(0, consoleHistIdx - 1);
+      $('#consoleInput').value = consoleHistory[consoleHistIdx] || '';
+    } else if (e.key === 'ArrowDown') {
+      if (!consoleHistory.length) return;
+      e.preventDefault();
+      consoleHistIdx = Math.min(consoleHistory.length, consoleHistIdx + 1);
+      $('#consoleInput').value = consoleHistIdx >= consoleHistory.length ? '' : (consoleHistory[consoleHistIdx] || '');
+    }
+  });
+  $('#consoleClear').addEventListener('click', function () {
+    $('#consoleOut').innerHTML = '';
+  });
+
+  KXC.setStop(stopConsole);
+  KXC.boot(function (state) {
+    startConsole();
+  });
+
+})();
+</script>
+</body>
+</html>

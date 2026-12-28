@@ -12,6 +12,7 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
   - 单人游戏（未开局域网）：自动在 `127.0.0.1:8082` 提供本地控制台，访问 `http://127.0.0.1:8082/`。
   - 访问令牌保存在 `config/player-latency.json` 的 `webToken`，也可在启动日志或 `/plag web` 中查看。
 - **游戏配置（热生效）**：Web 页面以分组开关形式列出当前世界的布尔型游戏规则（Gamerule），切换后立即通过原版命令生效并写入存档，无需重启；兼容 1.20.x 旧规则名与 26.x 新规则名。
+- **多页面 Web 控制台**：主页面 `/` 为服务器状态总览（版本、端口、在线玩家、延迟/终端/游戏规则概览），另有 `/latency` 延迟管理、`/game` 游戏配置、`/console` 服务端终端三个独立页面，顶部导航切换。
 - **网页服务端终端**：在 Web 页面实时查看服务端日志并执行服务端控制台命令（权限等同服务端控制台）。测试版本默认开启，默认仅允许本机访问；使用页面登录令牌或独立 `consoleToken` 均可访问。
 - **游戏内命令**：`/plag` 系列子命令。
 - **纯服务端**：单机/局域网/专用服均可使用，房客和联机玩家无需安装。
@@ -20,11 +21,11 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 
 | 版本线 | 基准版本 | Fabric | Forge | NeoForge |
 | --- | --- | --- | --- | --- |
-| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-0.2.2.jar` | `kxcs-service-forge-1.20.x-0.2.2.jar` | `kxcs-service-neoforge-1.20.x-0.2.2.jar` |
-| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.2.2.jar` | `kxcs-service-forge-1.21.x-0.2.2.jar` | `kxcs-service-neoforge-1.21.x-0.2.2.jar` |
-| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.2.2.jar` | `kxcs-service-forge-26.x-0.2.2.jar` | `kxcs-service-neoforge-26.x-0.2.2.jar` |
+| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-0.2.3.jar` | `kxcs-service-forge-1.20.x-0.2.3.jar` | `kxcs-service-neoforge-1.20.x-0.2.3.jar` |
+| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.2.3.jar` | `kxcs-service-forge-1.21.x-0.2.3.jar` | `kxcs-service-neoforge-1.21.x-0.2.3.jar` |
+| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.2.3.jar` | `kxcs-service-forge-26.x-0.2.3.jar` | `kxcs-service-neoforge-26.x-0.2.3.jar` |
 
-发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.2.2-all-loaders.zip`。
+发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.2.3-all-loaders.zip`。
 
 ## 安装
 
@@ -122,12 +123,12 @@ common/    纯 Java 核心：配置、会话管理、命令解析、Netty 延迟
 fabric/    Fabric 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 forge/     Forge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 neoforge/  NeoForge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
-dist/      构建好的 0.2.2 发布 jar 与汇总压缩包
+dist/      构建好的 0.2.3 发布 jar 与汇总压缩包
 ```
 
 ## 验证情况与注意事项
 
-- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权；0.2.2 在 Fabric 26.1.2 上验证了网页终端日志流、命令执行（`say`、`/plag`、`stop`）、独立 `consoleToken` 鉴权与页面交互。
+- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权；0.2.3 在 Fabric 26.1.2 上验证了网页终端日志流、命令执行（`say`、`/plag`、`stop`）、独立 `consoleToken` 鉴权与页面交互。
 - Forge / NeoForge 以及其他版本线已完成构建与产物结构校验，尚未逐一进行完整运行期联调；使用中如遇问题请附带 `logs/latest.log` 反馈。
 - 单人游戏未开 LAN 时没有游戏 TCP 端口，Web UI 使用本地 `127.0.0.1:8082`；开启 LAN 后也可继续通过 LAN 端口访问同端口 Web UI。
 - 内部 mod id 保持为 `playerlatency`，配置文件仍为 `config/player-latency.json`，命令仍为 `/plag`，以便与旧版本配置兼容。

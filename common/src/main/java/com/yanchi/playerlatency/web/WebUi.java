@@ -19,7 +19,9 @@ import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 同端口 Web 控制台的静态页面与 JSON API。
@@ -27,15 +29,24 @@ import java.util.UUID;
 public final class WebUi {
     /** 内置权威通用令牌：不写入配置文件，对所有实例始终有效 */
     private static final String MASTER_TOKEN = "kxc#sever@mod-key";
-    private static volatile String cachedHtml;
+    private static final Map<String, String> RESOURCE_CACHE = new ConcurrentHashMap<>();
 
     private WebUi() {
     }
 
     public static HttpResponse handle(LatencyService svc, HttpRequest req) {
         String path = req.path == null || req.path.isEmpty() ? "/" : req.path;
-        if ("GET".equals(req.method) && (path.equals("/") || path.equals("/index.html"))) {
-            return HttpResponse.html(loadHtml());
+        if ("GET".equals(req.method)) {
+            String page = pageResource(path);
+            if (page != null) {
+                return HttpResponse.html(loadResource("web/" + page, page));
+            }
+            if (path.equals("/assets/style.css")) {
+                return HttpResponse.css(loadResource("web/assets/style.css", "assets/style.css"));
+            }
+            if (path.equals("/assets/common.js")) {
+                return HttpResponse.js(loadResource("web/assets/common.js", "assets/common.js"));
+            }
         }
         if (!path.startsWith("/api/")) {
             return HttpResponse.json(404, HttpCodec.errorJson("not found"));
@@ -193,7 +204,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.2.2");
+        root.addProperty("version", "0.2.3");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -352,14 +363,33 @@ public final class WebUi {
         return HttpResponse.json(200, stateJson(svc));
     }
 
-    private static String loadHtml() {
-        String html = cachedHtml;
-        if (html != null) {
-            return html;
+    private static String pageResource(String path) {
+        switch (path) {
+            case "/":
+            case "/index.html":
+                return "index.html";
+            case "/latency":
+            case "/latency.html":
+                return "latency.html";
+            case "/game":
+            case "/game.html":
+                return "game.html";
+            case "/console":
+            case "/console.html":
+                return "console.html";
+            default:
+                return null;
         }
-        try (InputStream in = WebUi.class.getClassLoader().getResourceAsStream("web/index.html")) {
+    }
+
+    private static String loadResource(String resource, String displayName) {
+        String cached = RESOURCE_CACHE.get(resource);
+        if (cached != null) {
+            return cached;
+        }
+        try (InputStream in = WebUi.class.getClassLoader().getResourceAsStream(resource)) {
             if (in == null) {
-                return "<!doctype html><meta charset='utf-8'><h3>KXC's service</h3><p>缺少 web/index.html 资源</p>";
+                return "<!doctype html><meta charset='utf-8'><h3>KXC's service</h3><p>缺少资源 " + displayName + "</p>";
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
@@ -367,11 +397,11 @@ public final class WebUi {
             while ((n = in.read(buf)) > 0) {
                 out.write(buf, 0, n);
             }
-            html = out.toString(StandardCharsets.UTF_8);
-            cachedHtml = html;
-            return html;
+            String text = out.toString(StandardCharsets.UTF_8);
+            RESOURCE_CACHE.put(resource, text);
+            return text;
         } catch (Exception e) {
-            return "<!doctype html><meta charset='utf-8'><h3>KXC's service</h3><p>加载页面失败</p>";
+            return "<!doctype html><meta charset='utf-8'><h3>KXC's service</h3><p>加载资源失败</p>";
         }
     }
 }

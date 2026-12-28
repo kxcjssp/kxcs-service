@@ -4,184 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>KXC's service 控制台</title>
-<style>
-  :root {
-    color-scheme: light dark;
-    --bg: #f4f5f7;
-    --card: #ffffff;
-    --muted-card: #f7f8fa;
-    --text: #16181d;
-    --muted: #5c6470;
-    --border: #dfe3ea;
-    --accent: #2563eb;
-    --accent-text: #ffffff;
-    --ok: #12805c;
-    --ok-bg: #e3f6ee;
-    --off: #7a8290;
-    --off-bg: #eceff3;
-    --danger: #b42318;
-    --danger-bg: #fdecea;
-    --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 4px 16px rgba(16, 24, 40, .04);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0f1115;
-      --card: #171a21;
-      --muted-card: #1d212a;
-      --text: #e7eaf0;
-      --muted: #98a2b3;
-      --border: #2a3040;
-      --accent: #5b8def;
-      --accent-text: #0b1220;
-      --ok: #4ade9f;
-      --ok-bg: #123326;
-      --off: #a3acba;
-      --off-bg: #262c38;
-      --danger: #ff8a7a;
-      --danger-bg: #3a1d1a;
-      --shadow: none;
-    }
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; }
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font: 14px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 18px 60px; }
-  header.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
-  h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: .01em; }
-  .sub { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
-  .top-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 16px 18px;
-    box-shadow: var(--shadow);
-  }
-  #authPanel { max-width: 520px; margin: 28px auto; }
-  #authPanel h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
-  #authPanel p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
-  .auth-row { display: flex; gap: 8px; flex-wrap: wrap; }
-  input[type=text], input[type=number], select {
-    width: 100%;
-    background: var(--muted-card);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 7px 10px;
-    font: inherit;
-    outline: none;
-  }
-  input[type=text]:focus, input[type=number]:focus, select:focus { border-color: var(--accent); }
-  .auth-row input { flex: 1 1 240px; }
-  button {
-    appearance: none;
-    border: 1px solid var(--border);
-    background: var(--card);
-    color: var(--text);
-    border-radius: 8px;
-    padding: 7px 14px;
-    font: inherit;
-    cursor: pointer;
-    transition: opacity .12s ease, background .12s ease;
-  }
-  button:hover { background: var(--muted-card); }
-  button:disabled { opacity: .55; cursor: default; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
-  button.primary:hover { filter: brightness(1.05); background: var(--accent); }
-  button.danger { color: var(--danger); border-color: var(--border); background: var(--card); }
-  button.danger:hover { background: var(--danger-bg); }
-  .msg { margin-top: 10px; color: var(--danger); font-size: 13px; min-height: 18px; }
-  .limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
-  .limit { background: var(--muted-card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
-  .limit span { color: var(--muted); font-size: 12px; }
-  .limit strong { font-size: 13px; font-weight: 600; word-break: break-word; }
-  .players { display: grid; grid-template-columns: 1fr; gap: 14px; }
-  .player.online { border-color: color-mix(in srgb, var(--accent) 32%, var(--border)); }
-  .player-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
-  .who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-  .who .name { font-size: 16px; font-weight: 600; }
-  .uuid { color: var(--muted); font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
-  .badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; font-weight: 500; }
-  .badge.on { color: var(--ok); background: var(--ok-bg); }
-  .badge.off { color: var(--off); background: var(--off-bg); }
-  .switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; color: var(--muted); user-select: none; }
-  .switch input { width: 16px; height: 16px; accent-color: var(--accent); }
-  .form { display: grid; grid-template-columns: 1.2fr repeat(3, 1fr); gap: 10px; }
-  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .field .label { color: var(--muted); font-size: 12px; }
-  .row-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-  .empty { color: var(--muted); text-align: center; padding: 26px 10px; }
-  details.add { margin-top: 16px; }
-  details.add summary { cursor: pointer; font-weight: 600; }
-  .add-row { display: grid; grid-template-columns: 2fr 1fr auto; gap: 10px; margin-top: 12px; align-items: end; }
-  .game-panel { margin-bottom: 16px; }
-  .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
-  .panel-title { font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .hot-badge { font-size: 11px; font-weight: 600; color: var(--ok); background: var(--ok-bg); border-radius: 999px; padding: 1px 8px; }
-  .panel-desc { color: var(--muted); font-size: 12px; margin: 4px 0 12px; }
-  .rules-summary { color: var(--muted); font-size: 12px; font-weight: 400; }
-  .rules-groups { display: flex; flex-direction: column; gap: 14px; }
-  .rule-group-title { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 6px; letter-spacing: .02em; }
-  .rules-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
-  .rule-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--muted-card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-width: 0; }
-  .rule-info { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
-  .rule-label { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rule-id { color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .toggle { position: relative; width: 42px; height: 24px; flex: 0 0 auto; display: inline-block; cursor: pointer; }
-  .toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
-  .toggle .slider { position: absolute; inset: 0; background: var(--off-bg); border: 1px solid var(--border); border-radius: 999px; transition: background .15s ease, border-color .15s ease; cursor: pointer; }
-  .toggle .slider::before { content: ""; position: absolute; width: 18px; height: 18px; left: 2px; top: 2px; border-radius: 50%; background: var(--card); box-shadow: 0 1px 2px rgba(16, 24, 40, .25); transition: transform .15s ease; }
-  .toggle input:checked + .slider { background: var(--accent); border-color: var(--accent); }
-  .toggle input:checked + .slider::before { transform: translateX(18px); background: #fff; }
-  .toggle input:focus-visible + .slider { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
-  .toggle input:disabled + .slider { opacity: .6; cursor: default; }
-  .rules-empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
-  .console-panel { margin-bottom: 16px; }
-  .terminal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
-  .terminal-head strong { font-size: 15px; }
-  .terminal-hint { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
-  .console-out {
-    margin: 0;
-    background: #0b0e14;
-    color: #e6edf3;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px 12px;
-    height: 300px;
-    overflow: auto;
-    font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-  .console-out .sys { color: #8fb8ff; }
-  .console-form { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-  .console-form input { flex: 1 1 240px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
-  .console-status { margin-top: 6px; color: var(--danger); font-size: 12px; min-height: 16px; }
-  .toast {
-    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
-    background: #16181d; color: #fff; border-radius: 8px; padding: 9px 16px;
-    font-size: 13px; z-index: 20; box-shadow: 0 6px 24px rgba(0, 0, 0, .25);
-    max-width: 90vw;
-  }
-  @media (prefers-color-scheme: dark) {
-    .toast { background: #e7eaf0; color: #111318; }
-  }
-  @media (max-width: 760px) {
-    .form { grid-template-columns: 1fr 1fr; }
-    .add-row { grid-template-columns: 1fr; }
-    .row-actions { justify-content: stretch; }
-    .row-actions button { flex: 1 1 0; }
-  }
-  @media (max-width: 480px) {
-    .form { grid-template-columns: 1fr; }
-    .wrap { padding: 18px 12px 48px; }
-  }
-</style>
+<title>状态 · KXC's service 控制台</title>
+<link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
 <div class="wrap">
@@ -196,7 +20,12 @@
       <button id="logoutBtn" hidden>更换令牌</button>
     </div>
   </header>
-
+  <nav class="pages">
+    <a href="/" class="active">状态</a>
+    <a href="/latency">延迟管理</a>
+    <a href="/game">游戏配置</a>
+    <a href="/console">服务端终端</a>
+  </nav>
   <section id="authPanel" class="card">
     <h2>输入访问令牌</h2>
     <p>令牌在服务器启动日志里打印，也可在 config/player-latency.json 的 webToken 查看。</p>
@@ -206,528 +35,129 @@
     </div>
     <div class="msg" id="authMsg"></div>
   </section>
-
   <main id="app" hidden>
-    <section class="limits" id="limits"></section>
-    <section class="card game-panel" id="gamePanel">
+    <section class="card hero">
+      <div class="hero-head">
+        <div>
+          <div class="hero-title">服务器状态</div>
+          <div class="hero-desc" id="dashSummary">正在读取…</div>
+        </div>
+        <span class="badge on">运行中</span>
+      </div>
+      <div class="dash-grid" id="dashStats"></div>
+    </section>
+
+    <section class="card quick-panel">
+      <div class="panel-title">快捷入口</div>
+      <div class="quick-grid">
+        <a class="quick-card" href="/latency">
+          <strong>延迟管理</strong>
+          <span>为玩家配置真实延迟、抖动与显示 ping</span>
+          <span class="quick-go">进入 →</span>
+        </a>
+        <a class="quick-card" href="/game">
+          <strong>游戏配置</strong>
+          <span>开关式游戏规则，修改即时热生效</span>
+          <span class="quick-go">进入 →</span>
+        </a>
+        <a class="quick-card" href="/console">
+          <strong>服务端终端</strong>
+          <span>查看实时日志并执行服务端命令</span>
+          <span class="quick-go">进入 →</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="card">
       <div class="panel-head">
         <div>
-          <div class="panel-title">游戏配置 <span class="hot-badge">热生效</span> <span class="rules-summary" id="rulesSummary"></span></div>
-          <div class="panel-desc">开关会立即应用到当前世界并写入存档，无需重启；仅列出布尔型游戏规则（Gamerule）。</div>
+          <div class="panel-title">在线与玩家配置</div>
+          <div class="panel-desc">仅展示当前状态，修改延迟请前往「延迟管理」。</div>
         </div>
-        <button id="rulesRefreshBtn" type="button">刷新规则</button>
       </div>
-      <div class="rules-groups" id="rulesGroups"></div>
+      <div class="dash-players" id="dashPlayers"></div>
     </section>
-    <section class="card console-panel" id="consolePanel" hidden>
-      <div class="terminal-head">
-        <strong>服务端终端</strong>
-        <label class="switch"><input id="consoleAutoScroll" type="checkbox" checked><span>自动滚动</span></label>
-      </div>
-      <div class="terminal-hint">实时查看服务端日志并执行服务端命令。使用当前登录令牌（或配置中的 consoleToken）即可访问，默认仅允许本机访问。</div>
-      <pre id="consoleOut" class="console-out"></pre>
-      <div class="console-form">
-        <input id="consoleInput" type="text" placeholder="输入服务端命令，例如 say hello 或 list" autocomplete="off" spellcheck="false">
-        <button id="consoleSend" class="primary">发送</button>
-        <button id="consoleClear" type="button">清空</button>
-      </div>
-      <div id="consoleStatus" class="console-status"></div>
-    </section>
-    <section class="players" id="players"></section>
-    <details id="addPanel" class="card add">
-      <summary>添加离线玩家配置</summary>
-      <div class="add-row">
-        <label class="field">
-          <span class="label">玩家 UUID</span>
-          <input id="addUuid" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellcheck="false" autocomplete="off">
-        </label>
-        <label class="field">
-          <span class="label">显示名称（可选）</span>
-          <input id="addName" type="text" placeholder="Steve" autocomplete="off">
-        </label>
-        <button id="addBtn" class="primary">添加</button>
-      </div>
-    </details>
   </main>
 </div>
 <div id="toast" class="toast" hidden></div>
-
+<script src="/assets/common.js"></script>
 <script>
 (function () {
   'use strict';
-  var $ = function (s) { return document.querySelector(s); };
-  var token = localStorage.getItem('plag_token') || '';
-  var state = null;
-  var toastTimer = null;
-  var consoleCursor = 0;
-  var consoleTimer = null;
-  var consolePolling = false;
-  var consoleHistory = [];
-  var consoleHistIdx = -1;
-  var gameRules = [];
+  var $ = KXC.$;
+  var el = KXC.el;
+  var modeLabel = { REAL: '真实延迟', DISPLAY: '仅显示 ping', BOTH: '真实 + 显示' };
 
-  function toast(msg) {
-    var t = $('#toast');
-    t.textContent = msg;
-    t.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.hidden = true; }, 2200);
-  }
+  function renderDash(state) {
+    var cfg = state.config || {};
+    var players = state.players || [];
+    var online = players.filter(function (p) { return p.online; }).length;
+    var enabledPlayers = players.filter(function (p) { return p.enabled; }).length;
+    var portText = state.port > 0 ? String(state.port) : '未开放（单机 8082）';
+    var consoleText = cfg.consoleEnabled ? (cfg.consoleAllowRemote ? '已启用（允许远程）' : '已启用（仅本机）') : '已关闭';
+    $('#dashSummary').textContent = '当前有 ' + online + ' 位玩家在线，已保存 ' + players.length + ' 条延迟配置；游戏运行于 ' + state.serverVersion + '。';
 
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text !== undefined && text !== null) e.textContent = text;
-    return e;
-  }
-
-  function showAuth(msg) {
-    stopConsole();
-    $('#authPanel').hidden = false;
-    $('#app').hidden = true;
-    $('#consolePanel').hidden = true;
-    $('#refreshBtn').hidden = true;
-    $('#reloadBtn').hidden = true;
-    $('#logoutBtn').hidden = true;
-    $('#authMsg').textContent = msg || '';
-    $('#tokenInput').value = token;
-  }
-
-  function showApp() {
-    $('#authPanel').hidden = true;
-    $('#app').hidden = false;
-    $('#consolePanel').hidden = false;
-    $('#refreshBtn').hidden = false;
-    $('#reloadBtn').hidden = false;
-    $('#logoutBtn').hidden = false;
-    startConsole();
-  }
-
-  function stopConsole() {
-    if (consoleTimer) { clearTimeout(consoleTimer); consoleTimer = null; }
-  }
-
-  function appendConsoleLine(text, cls) {
-    var out = $('#consoleOut');
-    var row = document.createElement('div');
-    if (cls) row.className = cls;
-    row.textContent = text;
-    out.appendChild(row);
-    while (out.childNodes.length > 1200) out.removeChild(out.firstChild);
-    if ($('#consoleAutoScroll').checked) out.scrollTop = out.scrollHeight;
-  }
-
-  async function consoleApi(path, opts) {
-    opts = opts || {};
-    var headers = {};
-    if (token) headers['X-Token'] = token;
-    if (opts.body) headers['Content-Type'] = 'application/json';
-    var res = await fetch(path, { method: opts.method || 'GET', headers: headers, body: opts.body, cache: 'no-store' });
-    var data = null;
-    try { data = await res.json(); } catch (e) { data = null; }
-    if (!res.ok || (data && data.ok === false)) {
-      var err = new Error((data && data.error) || ('HTTP ' + res.status));
-      err.status = res.status;
-      throw err;
-    }
-    return data;
-  }
-
-  function scheduleConsole(delay) {
-    if (consoleTimer) clearTimeout(consoleTimer);
-    consoleTimer = setTimeout(pollConsole, delay);
-  }
-
-  async function pollConsole() {
-    consoleTimer = null;
-    if (!token || $('#app').hidden || consolePolling) return;
-    consolePolling = true;
-    try {
-      var data = await consoleApi('/api/console/logs?since=' + consoleCursor);
-      var lines = data.lines || [];
-      lines.forEach(function (line) { appendConsoleLine(line.text || ''); });
-      if (data.cursor !== undefined && data.cursor !== null) consoleCursor = data.cursor;
-      $('#consoleStatus').textContent = '';
-      scheduleConsole(600);
-    } catch (e) {
-      $('#consoleStatus').textContent = '终端连接失败: ' + e.message;
-      scheduleConsole(1800);
-    } finally {
-      consolePolling = false;
-    }
-  }
-
-  function startConsole() {
-    if (consoleTimer || consolePolling) return;
-    pollConsole();
-  }
-
-  async function sendConsoleCommand() {
-    var input = $('#consoleInput');
-    var cmd = input.value.trim();
-    if (!cmd) return;
-    input.value = '';
-    if (consoleHistory[consoleHistory.length - 1] !== cmd) consoleHistory.push(cmd);
-    if (consoleHistory.length > 100) consoleHistory.shift();
-    consoleHistIdx = consoleHistory.length;
-    appendConsoleLine('> ' + cmd, 'sys');
-    var btn = $('#consoleSend');
-    btn.disabled = true;
-    try {
-      var data = await consoleApi('/api/console/exec', { method: 'POST', body: JSON.stringify({ command: cmd }) });
-      if (data && data.message && data.message !== '已执行') {
-        appendConsoleLine('[终端] ' + data.message, 'sys');
-      }
-      $('#consoleStatus').textContent = '';
-    } catch (e) {
-      $('#consoleStatus').textContent = '执行失败: ' + e.message;
-      appendConsoleLine('[错误] ' + e.message, 'sys');
-    } finally {
-      btn.disabled = false;
-      input.focus();
-    }
-  }
-
-  async function api(path, opts) {
-    opts = opts || {};
-    var headers = {};
-    if (token) headers['X-Token'] = token;
-    if (opts.body) headers['Content-Type'] = 'application/json';
-    var res = await fetch(path, { method: opts.method || 'GET', headers: headers, body: opts.body, cache: 'no-store' });
-    var data = null;
-    try { data = await res.json(); } catch (e) { data = null; }
-    if (res.status === 401) {
-      showAuth('令牌无效或未填写');
-      throw new Error('unauthorized');
-    }
-    if (!res.ok || (data && data.ok === false)) {
-      throw new Error((data && data.error) || ('HTTP ' + res.status));
-    }
-    return data;
-  }
-
-  function numberOrZero(v) {
-    var n = Number(v);
-    return isFinite(n) ? Math.round(n) : 0;
-  }
-
-  function buildField(label, value, placeholder, min, max) {
-    var wrap = el('label', 'field');
-    wrap.appendChild(el('span', 'label', label));
-    var input = document.createElement('input');
-    input.type = 'number';
-    input.min = String(min);
-    input.step = '1';
-    if (max !== undefined && max !== null) input.max = String(max);
-    if (value !== undefined && value !== null) input.value = String(value);
-    if (placeholder !== undefined && placeholder !== null) input.placeholder = String(placeholder);
-    wrap.appendChild(input);
-    return wrap;
-  }
-
-  function renderLimits() {
-    var box = $('#limits');
-    box.innerHTML = '';
-    var c = state.config || {};
-    var items = [
-      ['全局启用', c.enabled ? '是' : '否'],
-      ['默认模式', c.defaultMode || 'BOTH'],
-      ['最大延迟', (c.maxDelayMs || 0) + ' ms'],
-      ['最大抖动', (c.maxJitterMs || 0) + ' ms'],
-      ['最大显示 ping', (c.maxDisplayPingMs || 0) + ' ms'],
-      ['Web 控制台', c.webEnabled ? '已启用' : '已关闭'],
-      ['网页终端', c.consoleEnabled ? '已启用（仅本机）' : '已关闭']
+    var stats = [
+      ['服务器版本', 'MC ' + state.serverVersion],
+      ['游戏端口', portText],
+      ['模组版本', state.version],
+      ['在线玩家', online + ' / ' + players.length + ' 条配置'],
+      ['全局延迟开关', cfg.enabled ? '已启用' : '已关闭'],
+      ['默认延迟模式', modeLabel[cfg.defaultMode] || cfg.defaultMode || 'BOTH'],
+      ['已启用配置', enabledPlayers + ' 位玩家'],
+      ['网页终端', consoleText],
+      ['游戏规则', '读取中…', 'statRules']
     ];
-    if (c.consoleEnabled && c.consoleAllowRemote) {
-      items[items.length - 1] = ['网页终端', '已启用（允许远程）'];
-    }
-    items.forEach(function (it) {
-      var d = el('div', 'limit');
+    var box = $('#dashStats');
+    box.innerHTML = '';
+    stats.forEach(function (it) {
+      var d = el('div', 'dash-stat');
       d.appendChild(el('span', null, it[0]));
-      d.appendChild(el('strong', null, it[1]));
+      var strong = el('strong', null, it[1]);
+      if (it[2]) strong.id = it[2];
+      d.appendChild(strong);
       box.appendChild(d);
     });
-  }
 
-  function renderPlayer(p) {
-    var card = el('article', 'card player' + (p.online ? ' online' : ''));
-
-    var head = el('div', 'player-head');
-    var who = el('div', 'who');
-    who.appendChild(el('span', 'name', p.name || '(未命名)'));
-    who.appendChild(el('span', 'badge ' + (p.online ? 'on' : 'off'), p.online ? '在线' : '离线'));
-    who.appendChild(el('code', 'uuid', p.uuid));
-    head.appendChild(who);
-
-    var toggle = el('label', 'switch');
-    var cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.checked = !!p.enabled;
-    toggle.appendChild(cb);
-    toggle.appendChild(el('span', null, '启用'));
-    head.appendChild(toggle);
-    card.appendChild(head);
-
-    var form = el('div', 'form');
-
-    var modeWrap = el('label', 'field');
-    modeWrap.appendChild(el('span', 'label', '模式'));
-    var sel = document.createElement('select');
-    [['REAL', '真实延迟'], ['DISPLAY', '仅显示 ping'], ['BOTH', '真实 + 显示']].forEach(function (m) {
-      var o = document.createElement('option');
-      o.value = m[0];
-      o.textContent = m[1];
-      if ((p.mode || 'BOTH') === m[0]) o.selected = true;
-      sel.appendChild(o);
-    });
-    modeWrap.appendChild(sel);
-    form.appendChild(modeWrap);
-
-    var delayF = buildField('延迟 (ms)', p.delayMs, '0', 0);
-    var jitterF = buildField('抖动 (ms)', p.jitterMs, '0', 0);
-    var displayF = buildField('显示 ping（留空=自动）', p.displayPingMs === null || p.displayPingMs === undefined ? '' : p.displayPingMs, String(p.delayMs || 0), 0);
-    form.appendChild(delayF);
-    form.appendChild(jitterF);
-    form.appendChild(displayF);
-    card.appendChild(form);
-
-    var actions = el('div', 'row-actions');
-    var saveBtn = el('button', 'primary', '保存');
-    var resetBtn = el('button', 'danger', '清除配置');
-    actions.appendChild(saveBtn);
-    actions.appendChild(resetBtn);
-    card.appendChild(actions);
-
-    saveBtn.addEventListener('click', async function () {
-      var delayInput = delayF.querySelector('input');
-      var jitterInput = jitterF.querySelector('input');
-      var displayInput = displayF.querySelector('input');
-      var displayRaw = displayInput.value.trim();
-      var body = {
-        uuid: p.uuid,
-        name: p.name || '',
-        enabled: cb.checked,
-        mode: sel.value,
-        delayMs: numberOrZero(delayInput.value),
-        jitterMs: numberOrZero(jitterInput.value),
-        displayPingMs: displayRaw === '' ? null : numberOrZero(displayRaw)
-      };
-      saveBtn.disabled = true;
-      try {
-        state = await api('/api/players', { method: 'POST', body: JSON.stringify(body) });
-        render();
-        toast('已保存 ' + (p.name || p.uuid));
-      } catch (e) {
-        if (e.message !== 'unauthorized') toast('保存失败: ' + e.message);
-      } finally {
-        saveBtn.disabled = false;
+    var pbox = $('#dashPlayers');
+    pbox.innerHTML = '';
+    if (!players.length) {
+      pbox.appendChild(el('div', 'empty', '当前没有在线玩家，也没有已保存的延迟配置。'));
+      return;
+    }
+    players.forEach(function (p) {
+      var row = el('div', 'dash-player');
+      var left = el('div', 'left');
+      left.appendChild(el('strong', null, p.name || '(未命名)'));
+      left.appendChild(el('span', 'badge ' + (p.online ? 'on' : 'off'), p.online ? '在线' : '离线'));
+      left.appendChild(el('code', 'uuid', p.uuid));
+      row.appendChild(left);
+      var summary;
+      if (p.enabled) {
+        summary = '已启用 · ' + (modeLabel[p.mode] || p.mode) + ' · 延迟 ' + p.delayMs + 'ms · 抖动 ' + p.jitterMs + 'ms · 显示 ping ' + (p.displayPingMs === null || p.displayPingMs === undefined ? '自动' : p.displayPingMs + 'ms');
+      } else {
+        summary = '已配置但未启用';
       }
-    });
-
-    resetBtn.addEventListener('click', async function () {
-      if (!confirm('确定清除 ' + (p.name || p.uuid) + ' 的延迟配置吗？')) return;
-      resetBtn.disabled = true;
-      try {
-        state = await api('/api/players?uuid=' + encodeURIComponent(p.uuid), { method: 'DELETE' });
-        render();
-        toast('已清除配置');
-      } catch (e) {
-        if (e.message !== 'unauthorized') toast('清除失败: ' + e.message);
-      } finally {
-        resetBtn.disabled = false;
-      }
-    });
-
-    return card;
-  }
-
-  function renderGameRules() {
-    var box = $('#rulesGroups');
-    box.innerHTML = '';
-    var summary = $('#rulesSummary');
-    if (!gameRules.length) {
-      summary.textContent = '';
-      box.appendChild(el('div', 'rules-empty', '当前世界没有可显示的游戏规则（或服务端尚未就绪）。'));
-      return;
-    }
-    var enabled = gameRules.filter(function (r) { return r.value; }).length;
-    summary.textContent = '共 ' + gameRules.length + ' 项 · 已开启 ' + enabled + ' 项';
-    var groups = [];
-    var map = {};
-    gameRules.forEach(function (r) {
-      var g = r.group || '其他';
-      if (!map[g]) { map[g] = []; groups.push(g); }
-      map[g].push(r);
-    });
-    groups.forEach(function (g) {
-      var sec = el('div', 'rule-group');
-      sec.appendChild(el('div', 'rule-group-title', g));
-      var grid = el('div', 'rules-grid');
-      map[g].forEach(function (r) {
-        var row = el('div', 'rule-row');
-        var info = el('div', 'rule-info');
-        info.appendChild(el('div', 'rule-label', r.label || r.id));
-        info.appendChild(el('div', 'rule-id', r.id));
-        row.appendChild(info);
-        var tog = el('label', 'toggle');
-        var cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.checked = !!r.value;
-        cb.setAttribute('aria-label', r.label || r.id);
-        var slider = el('span', 'slider');
-        tog.appendChild(cb);
-        tog.appendChild(slider);
-        cb.addEventListener('change', async function () {
-          var target = cb.checked;
-          cb.disabled = true;
-          try {
-            var data = await api('/api/gamerules', { method: 'POST', body: JSON.stringify({ id: r.id, value: target }) });
-            gameRules = (data && data.rules) || [];
-            renderGameRules();
-            toast('已' + (target ? '开启' : '关闭') + '：' + (r.label || r.id));
-          } catch (e) {
-            cb.checked = !target;
-            cb.disabled = false;
-            if (e.message !== 'unauthorized') toast('修改失败: ' + e.message);
-          }
-        });
-        row.appendChild(tog);
-        grid.appendChild(row);
-      });
-      sec.appendChild(grid);
-      box.appendChild(sec);
+      row.appendChild(el('span', 'summary', summary));
+      pbox.appendChild(row);
     });
   }
 
-  async function loadGameRules(notify) {
+  KXC.boot(async function (state) {
+    renderDash(state);
     try {
-      var data = await api('/api/gamerules');
-      gameRules = (data && data.rules) || [];
-      renderGameRules();
-      if (notify) toast('游戏规则已刷新');
+      var data = await KXC.api('/api/gamerules');
+      var rules = (data && data.rules) || [];
+      var on = rules.filter(function (r) { return r.value; }).length;
+      var node = $('#statRules');
+      if (node) node.textContent = '已开启 ' + on + ' / 共 ' + rules.length + ' 项';
     } catch (e) {
-      if (e.message === 'unauthorized') return;
-      var box = $('#rulesGroups');
-      box.innerHTML = '';
-      box.appendChild(el('div', 'rules-empty', '读取游戏规则失败: ' + e.message));
-      if (notify) toast('刷新失败: ' + e.message);
-    }
-  }
-
-  function render() {
-    if (!state) return;
-    var port = state.port > 0 ? state.port : '未开放';
-    $('#serverInfo').textContent = 'MC ' + state.serverVersion + ' · 端口 ' + port + ' · 模组 ' + state.version;
-    renderLimits();
-    var box = $('#players');
-    box.innerHTML = '';
-    var list = state.players || [];
-    if (!list.length) {
-      box.appendChild(el('div', 'card empty', '当前没有在线玩家，也没有已保存的配置。'));
-      return;
-    }
-    list.forEach(function (p) { box.appendChild(renderPlayer(p)); });
-  }
-
-  async function loadState(showError) {
-    state = await api('/api/state');
-    showApp();
-    render();
-    await loadGameRules(false);
-    if (showError) toast('已刷新');
-  }
-
-  async function boot() {
-    if (!token) {
-      showAuth('');
-      return;
-    }
-    try {
-      await loadState(false);
-    } catch (e) {
-      if (e.message !== 'unauthorized') showAuth('连接失败: ' + e.message);
-    }
-  }
-
-  $('#connectBtn').addEventListener('click', async function () {
-    token = $('#tokenInput').value.trim();
-    localStorage.setItem('plag_token', token);
-    await boot();
-  });
-  $('#tokenInput').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') $('#connectBtn').click();
-  });
-  $('#logoutBtn').addEventListener('click', function () {
-    token = '';
-    localStorage.removeItem('plag_token');
-    showAuth('已清除本地令牌');
-  });
-  $('#refreshBtn').addEventListener('click', async function () {
-    try { await loadState(true); } catch (e) { if (e.message !== 'unauthorized') toast('刷新失败: ' + e.message); }
-  });
-  $('#reloadBtn').addEventListener('click', async function () {
-    try {
-      state = await api('/api/reload', { method: 'POST' });
-      render();
-      toast('配置已重载');
-    } catch (e) { if (e.message !== 'unauthorized') toast('重载失败: ' + e.message); }
-  });
-  $('#addBtn').addEventListener('click', async function () {
-    var uuid = $('#addUuid').value.trim();
-    var name = $('#addName').value.trim();
-    if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(uuid)) {
-      toast('UUID 格式不正确');
-      return;
-    }
-    var btn = $('#addBtn');
-    btn.disabled = true;
-    try {
-      var body = {
-        uuid: uuid,
-        name: name,
-        enabled: true,
-        mode: (state.config && state.config.defaultMode) || 'BOTH',
-        delayMs: 0,
-        jitterMs: 0,
-        displayPingMs: null
-      };
-      state = await api('/api/players', { method: 'POST', body: JSON.stringify(body) });
-      $('#addUuid').value = '';
-      $('#addName').value = '';
-      render();
-      toast('已添加配置');
-    } catch (e) {
-      if (e.message !== 'unauthorized') toast('添加失败: ' + e.message);
-    } finally {
-      btn.disabled = false;
+      var node2 = $('#statRules');
+      if (node2) node2.textContent = '读取失败';
     }
   });
-
-  $('#rulesRefreshBtn').addEventListener('click', function () { loadGameRules(true); });
-
-  $('#consoleSend').addEventListener('click', sendConsoleCommand);
-  $('#consoleInput').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      sendConsoleCommand();
-    } else if (e.key === 'ArrowUp') {
-      if (!consoleHistory.length) return;
-      e.preventDefault();
-      consoleHistIdx = Math.max(0, consoleHistIdx - 1);
-      $('#consoleInput').value = consoleHistory[consoleHistIdx] || '';
-    } else if (e.key === 'ArrowDown') {
-      if (!consoleHistory.length) return;
-      e.preventDefault();
-      consoleHistIdx = Math.min(consoleHistory.length, consoleHistIdx + 1);
-      $('#consoleInput').value = consoleHistIdx >= consoleHistory.length ? '' : (consoleHistory[consoleHistIdx] || '');
-    }
-  });
-  $('#consoleClear').addEventListener('click', function () {
-    $('#consoleOut').innerHTML = '';
-  });
-
-  boot();
 })();
+
 </script>
 </body>
 </html>

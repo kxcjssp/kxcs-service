@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>游戏配置 · KXC's service 控制台</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>KXC's service 控制台</h1>
+      <p class="sub" id="serverInfo">与游戏共用端口 · 正在读取状态…</p>
+    </div>
+    <div class="top-actions">
+      <button id="refreshBtn" hidden>刷新</button>
+      <button id="reloadBtn" hidden>重载配置</button>
+      <button id="logoutBtn" hidden>更换令牌</button>
+    </div>
+  </header>
+  <nav class="pages">
+    <a href="/">状态</a>
+    <a href="/latency">延迟管理</a>
+    <a href="/game" class="active">游戏配置</a>
+    <a href="/console">服务端终端</a>
+  </nav>
+  <section id="authPanel" class="card">
+    <h2>输入访问令牌</h2>
+    <p>令牌在服务器启动日志里打印，也可在 config/player-latency.json 的 webToken 查看。</p>
+    <div class="auth-row">
+      <input id="tokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="webToken">
+      <button id="connectBtn" class="primary">连接</button>
+    </div>
+    <div class="msg" id="authMsg"></div>
+  </section>
+  <main id="app" hidden>
+    <section class="card game-panel" id="gamePanel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">游戏配置 <span class="hot-badge">热生效</span> <span class="rules-summary" id="rulesSummary"></span></div>
+          <div class="panel-desc">开关会立即应用到当前世界并写入存档，无需重启；仅列出布尔型游戏规则（Gamerule）。</div>
+        </div>
+        <button id="rulesRefreshBtn" type="button">刷新规则</button>
+      </div>
+      <div class="rules-groups" id="rulesGroups"></div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = KXC.$;
+  var el = KXC.el;
+
+  var gameRules = [];
+
+  function renderGameRules() {
+    var box = $('#rulesGroups');
+    box.innerHTML = '';
+    var summary = $('#rulesSummary');
+    if (!gameRules.length) {
+      summary.textContent = '';
+      box.appendChild(el('div', 'rules-empty', '当前世界没有可显示的游戏规则（或服务端尚未就绪）。'));
+      return;
+    }
+    var enabled = gameRules.filter(function (r) { return r.value; }).length;
+    summary.textContent = '共 ' + gameRules.length + ' 项 · 已开启 ' + enabled + ' 项';
+    var groups = [];
+    var map = {};
+    gameRules.forEach(function (r) {
+      var g = r.group || '其他';
+      if (!map[g]) { map[g] = []; groups.push(g); }
+      map[g].push(r);
+    });
+    groups.forEach(function (g) {
+      var sec = el('div', 'rule-group');
+      sec.appendChild(el('div', 'rule-group-title', g));
+      var grid = el('div', 'rules-grid');
+      map[g].forEach(function (r) {
+        var row = el('div', 'rule-row');
+        var info = el('div', 'rule-info');
+        info.appendChild(el('div', 'rule-label', r.label || r.id));
+        info.appendChild(el('div', 'rule-id', r.id));
+        row.appendChild(info);
+        var tog = el('label', 'toggle');
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!r.value;
+        cb.setAttribute('aria-label', r.label || r.id);
+        var slider = el('span', 'slider');
+        tog.appendChild(cb);
+        tog.appendChild(slider);
+        cb.addEventListener('change', async function () {
+          var target = cb.checked;
+          cb.disabled = true;
+          try {
+            var data = await KXC.api('/api/gamerules', { method: 'POST', body: JSON.stringify({ id: r.id, value: target }) });
+            gameRules = (data && data.rules) || [];
+            renderGameRules();
+            KXC.toast('已' + (target ? '开启' : '关闭') + '：' + (r.label || r.id));
+          } catch (e) {
+            cb.checked = !target;
+            cb.disabled = false;
+            if (e.message !== 'unauthorized') KXC.toast('修改失败: ' + e.message);
+          }
+        });
+        row.appendChild(tog);
+        grid.appendChild(row);
+      });
+      sec.appendChild(grid);
+      box.appendChild(sec);
+    });
+  }
+
+  async function loadGameRules(notify) {
+    try {
+      var data = await KXC.api('/api/gamerules');
+      gameRules = (data && data.rules) || [];
+      renderGameRules();
+      if (notify) KXC.toast('游戏规则已刷新');
+    } catch (e) {
+      if (e.message === 'unauthorized') return;
+      var box = $('#rulesGroups');
+      box.innerHTML = '';
+      box.appendChild(el('div', 'rules-empty', '读取游戏规则失败: ' + e.message));
+      if (notify) KXC.toast('刷新失败: ' + e.message);
+    }
+  }
+
+  $('#rulesRefreshBtn').addEventListener('click', function () { loadGameRules(true); });
+
+  KXC.boot(async function (state) {
+    await loadGameRules(false);
+  });
+
+})();
+</script>
+</body>
+</html>

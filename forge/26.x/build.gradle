@@ -3,7 +3,7 @@ plugins {
     id 'net.minecraftforge.gradle' version '[7.0.17,8)'
 }
 
-version = '0.2.2'
+version = '0.2.3'
 group = 'com.yanchi'
 base.archivesName = 'kxcs-service-forge-26.x'
 
