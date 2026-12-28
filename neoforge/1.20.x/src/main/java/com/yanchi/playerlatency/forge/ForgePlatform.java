@@ -50,6 +50,42 @@ public final class ForgePlatform implements Platform {
         return v instanceof String s ? s : "unknown";
     }
 
+    @Override
+    public java.util.concurrent.CompletableFuture<Boolean> executeServerCommand(String command) {
+        java.util.concurrent.CompletableFuture<Boolean> future = new java.util.concurrent.CompletableFuture<>();
+        try {
+            server.execute(() -> {
+                try {
+                    // NeoForge 1.20.1 旧版运行在 SRG 名称上，用反射兼容官方名与 SRG 名
+                    Object commands = invoke(server, "getCommands", "m_129892_");
+                    Object source = invoke(server, "createCommandSourceStack", "m_129893_");
+                    if (commands == null || source == null) {
+                        throw new IllegalStateException("无法定位服务端命令派发器");
+                    }
+                    Method perform = null;
+                    for (Method m : commands.getClass().getMethods()) {
+                        if ((m.getName().equals("performPrefixedCommand") || m.getName().equals("m_230957_"))
+                                && m.getParameterCount() == 2) {
+                            perform = m;
+                            break;
+                        }
+                    }
+                    if (perform == null) {
+                        throw new IllegalStateException("无法定位 performPrefixedCommand 方法");
+                    }
+                    perform.setAccessible(true);
+                    perform.invoke(commands, source, command);
+                    future.complete(Boolean.TRUE);
+                } catch (Throwable t) {
+                    future.completeExceptionally(t);
+                }
+            });
+        } catch (Throwable t) {
+            future.completeExceptionally(t);
+        }
+        return future;
+    }
+
     private static Object invoke(Object target, String... names) {
         for (String n : names) {
             try {

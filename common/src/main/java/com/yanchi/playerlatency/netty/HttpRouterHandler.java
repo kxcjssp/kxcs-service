@@ -14,6 +14,8 @@ import io.netty.channel.ChannelPipeline;
 import io.netty.util.ReferenceCountUtil;
 
 import java.io.ByteArrayOutputStream;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -173,7 +175,7 @@ public final class HttpRouterHandler extends ChannelInboundHandlerAdapter {
             send(ctx, HttpCodec.buildResponse(HttpResponse.json(pr.errorStatus(), HttpCodec.errorJson(pr.errorMessage()))));
             return;
         }
-        HttpRequest req = pr.request();
+        HttpRequest req = pr.request().withRemoteAddress(remoteHost(ctx));
         LatencyService svc = LatencyService.peek();
         HttpResponse resp;
         try {
@@ -186,6 +188,14 @@ public final class HttpRouterHandler extends ChannelInboundHandlerAdapter {
             resp = HttpResponse.json(500, HttpCodec.errorJson("服务器内部错误: " + t.getClass().getSimpleName()));
         }
         send(ctx, HttpCodec.buildResponse(resp));
+    }
+
+    private static String remoteHost(ChannelHandlerContext ctx) {
+        SocketAddress a = ctx.channel().remoteAddress();
+        if (a instanceof InetSocketAddress isa && isa.getAddress() != null) {
+            return isa.getAddress().getHostAddress();
+        }
+        return a == null ? null : a.toString();
     }
 
     private void send(ChannelHandlerContext ctx, byte[] response) {

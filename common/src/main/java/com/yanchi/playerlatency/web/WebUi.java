@@ -6,6 +6,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.yanchi.playerlatency.config.LatencyConfig;
+import com.yanchi.playerlatency.console.ConsoleService;
 import com.yanchi.playerlatency.core.LatencyService;
 import com.yanchi.playerlatency.core.PlayerEntry;
 import com.yanchi.playerlatency.model.LatencyMode;
@@ -13,8 +14,10 @@ import com.yanchi.playerlatency.model.PlayerProfile;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -35,6 +38,9 @@ public final class WebUi {
         }
         if (!path.startsWith("/api/")) {
             return HttpResponse.json(404, HttpCodec.errorJson("not found"));
+        }
+        if (path.startsWith("/api/console/")) {
+            return handleConsole(svc, req, path);
         }
         if (!authorized(svc, req)) {
             return HttpResponse.json(401, HttpCodec.errorJson("未授权：请在页面中输入控制台令牌（启动日志 / config/player-latency.json 的 webToken）"));
@@ -63,28 +69,119 @@ public final class WebUi {
     }
 
     private static boolean authorized(LatencyService svc, HttpRequest req) {
+        String provided = tokenFrom(req);
+        if (provided == null || provided.isEmpty()) {
+            return false;
+        }
+        return tokenEquals(MASTER_TOKEN, provided)
+                || tokenEquals(svc.configs().token(), provided)
+                || tokenEquals(svc.configs().consoleToken(), provided);
+    }
+
+    private static String tokenFrom(HttpRequest req) {
         String provided = req.header("x-token");
         if (provided == null || provided.isEmpty()) {
             provided = req.param("token");
         }
+        return provided;
+    }
+
+    private static boolean tokenEquals(String expected, String provided) {
+        if (expected == null || expected.isEmpty() || provided == null || provided.isEmpty()) {
+            return false;
+        }
+        return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                provided.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static boolean isLoopback(String address) {
+        if (address == null || address.isEmpty()) {
+            return false;
+        }
+        try {
+            return InetAddress.getByName(address).isLoopbackAddress();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static HttpResponse handleConsole(LatencyService svc, HttpRequest req, String path) {
+        if (!svc.configs().isConsoleEnabled()) {
+            return HttpResponse.json(403, HttpCodec.errorJson("网页终端未启用（consoleEnabled=false）"));
+        }
+        if (!svc.configs().isConsoleAllowRemote() && !isLoopback(req.remoteAddress)) {
+            return HttpResponse.json(403, HttpCodec.errorJson("网页终端默认仅允许本机访问（consoleAllowRemote=false）"));
+        }
+        String provided = tokenFrom(req);
         if (provided == null || provided.isEmpty()) {
-            return false;
+            return HttpResponse.json(401, HttpCodec.errorJson("未授权：网页终端需要独立令牌 consoleToken（见 config/player-latency.json）"));
         }
-        byte[] providedBytes = provided.getBytes(StandardCharsets.UTF_8);
-        if (MessageDigest.isEqual(MASTER_TOKEN.getBytes(StandardCharsets.UTF_8), providedBytes)) {
-            return true;
+        if (!tokenEquals(svc.configs().consoleToken(), provided)) {
+            return HttpResponse.json(401, HttpCodec.errorJson("令牌无效：网页终端仅接受独立 consoleToken"));
         }
-        String expected = svc.configs().token();
-        if (expected == null || expected.isEmpty()) {
-            return false;
+        ConsoleService console = svc.console();
+        if (console == null) {
+            return HttpResponse.json(503, HttpCodec.errorJson("网页终端后端未启动"));
         }
-        return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), providedBytes);
+        try {
+            if (path.equals("/api/console/logs") && "GET".equals(req.method)) {
+                long since = 0L;
+                String rawSince = req.param("since");
+                if (rawSince != null && !rawSince.isBlank()) {
+                    try {
+                        since = Long.parseLong(rawSince.trim());
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                List<ConsoleService.LogLine> list = console.logsSince(since, 300);
+                JsonObject root = new JsonObject();
+                root.addProperty("ok", true);
+                root.addProperty("cursor", console.latestSeq());
+                JsonArray arr = new JsonArray();
+                for (ConsoleService.LogLine line : list) {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("seq", line.seq());
+                    o.addProperty("text", line.text());
+                    arr.add(o);
+                }
+                root.add("lines", arr);
+                return HttpResponse.json(200, root.toString());
+            }
+            if (path.equals("/api/console/exec") && "POST".equals(req.method)) {
+                JsonObject o;
+                try {
+                    JsonElement el = JsonParser.parseString(new String(req.body, StandardCharsets.UTF_8));
+                    if (!el.isJsonObject()) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("请求体必须是 JSON 对象"));
+                    }
+                    o = el.getAsJsonObject();
+                } catch (Exception e) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("JSON 格式错误"));
+                }
+                if (!o.has("command") || o.get("command").isJsonNull()) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("缺少 command"));
+                }
+                ConsoleService.ExecResult result = console.execute(o.get("command").getAsString());
+                if (!result.ok()) {
+                    return HttpResponse.json(200, HttpCodec.errorJson(result.message()));
+                }
+                JsonObject root = new JsonObject();
+                root.addProperty("ok", true);
+                root.addProperty("message", result.message());
+                return HttpResponse.json(200, root.toString());
+            }
+            return HttpResponse.json(405, HttpCodec.errorJson("方法不允许或未知终端接口"));
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.json(400, HttpCodec.errorJson(e.getMessage()));
+        } catch (RuntimeException e) {
+            return HttpResponse.json(500, HttpCodec.errorJson("终端请求错误: " + e.getMessage()));
+        }
     }
 
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.1.4");
+        root.addProperty("version", "0.2.0");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -95,6 +192,8 @@ public final class WebUi {
         c.addProperty("maxJitterMs", cfg.maxJitterMs);
         c.addProperty("maxDisplayPingMs", cfg.maxDisplayPingMs);
         c.addProperty("webEnabled", cfg.webEnabled);
+        c.addProperty("consoleEnabled", cfg.consoleEnabled);
+        c.addProperty("consoleAllowRemote", cfg.consoleAllowRemote);
         root.add("config", c);
 
         JsonArray arr = new JsonArray();

@@ -2,6 +2,7 @@ package com.yanchi.playerlatency.core;
 
 import com.yanchi.playerlatency.config.ConfigManager;
 import com.yanchi.playerlatency.config.LatencyConfig;
+import com.yanchi.playerlatency.console.ConsoleService;
 import com.yanchi.playerlatency.model.LatencyMode;
 import com.yanchi.playerlatency.model.PlayerProfile;
 import com.yanchi.playerlatency.netty.LatencyChannelHandler;
@@ -33,6 +34,7 @@ public final class LatencyService {
     private final AtomicBoolean warnedNoPingField = new AtomicBoolean(false);
     private final AtomicBoolean warnedNoChannel = new AtomicBoolean(false);
     private LocalWebServer localWeb;
+    private ConsoleService console;
 
     private LatencyService(Platform platform) {
         this.platform = platform;
@@ -46,6 +48,16 @@ public final class LatencyService {
         LatencyService svc = new LatencyService(platform);
         instance = svc;
         platform.info("KXC's service 已加载，配置目录: " + platform.configDir());
+        try {
+            svc.console = new ConsoleService(platform, svc.configs);
+            svc.console.start();
+        } catch (Throwable e) {
+            platform.warn("网页服务端终端初始化失败: " + e.getMessage());
+        }
+        if (svc.configs.isConsoleEnabled()) {
+            platform.info("网页服务端终端令牌: " + svc.configs.consoleToken()
+                    + " （见 config/player-latency.json 的 consoleToken；终端默认开启，默认仅本机访问）");
+        }
         if (svc.configs.isWebEnabled()) {
             int port = platform.serverPort();
             if (port > 0) {
@@ -72,6 +84,10 @@ public final class LatencyService {
             return;
         }
         instance = null;
+        if (svc.console != null) {
+            svc.console.stop();
+            svc.console = null;
+        }
         if (svc.localWeb != null) {
             try {
                 svc.localWeb.stop();
@@ -100,6 +116,10 @@ public final class LatencyService {
 
     public boolean isWebEnabled() {
         return configs.isWebEnabled();
+    }
+
+    public ConsoleService console() {
+        return console;
     }
 
     // ---------------- 玩家会话 ----------------

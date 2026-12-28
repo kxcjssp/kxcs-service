@@ -18,6 +18,11 @@ public final class LatencyConfig {
     public int maxDisplayPingMs = 99999;
     public boolean webEnabled = true;
     public String webToken = "";
+    /** 网页服务端终端：测试版本默认开启 */
+    public boolean consoleEnabled = true;
+    public String consoleToken = "";
+    /** 终端是否允许非本机地址访问；默认仅本机回环 */
+    public boolean consoleAllowRemote = false;
     /** key 为玩家 UUID 字符串 */
     public Map<String, PlayerProfile> profiles = new LinkedHashMap<>();
 
@@ -31,6 +36,9 @@ public final class LatencyConfig {
         c.maxDisplayPingMs = maxDisplayPingMs;
         c.webEnabled = webEnabled;
         c.webToken = webToken;
+        c.consoleEnabled = consoleEnabled;
+        c.consoleToken = consoleToken;
+        c.consoleAllowRemote = consoleAllowRemote;
         c.profiles = new LinkedHashMap<>();
         if (profiles != null) {
             for (Map.Entry<String, PlayerProfile> e : profiles.entrySet()) {
@@ -57,6 +65,9 @@ public final class LatencyConfig {
         }
         if (webToken == null) {
             webToken = "";
+        }
+        if (consoleToken == null) {
+            consoleToken = "";
         }
         if (profiles == null) {
             profiles = new LinkedHashMap<>();

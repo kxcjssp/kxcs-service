@@ -11,6 +11,7 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
   - 专用服 / 已开 LAN：复用游戏端口，访问 `http://<服务器地址>:<游戏端口>/`。
   - 单人游戏（未开局域网）：自动在 `127.0.0.1:8082` 提供本地控制台，访问 `http://127.0.0.1:8082/`。
   - 访问令牌保存在 `config/player-latency.json` 的 `webToken`，也可在启动日志或 `/plag web` 中查看。
+- **网页服务端终端**：在 Web 页面实时查看服务端日志并执行服务端控制台命令（权限等同服务端控制台）。测试版本默认开启，使用独立的 `consoleToken`，默认仅允许本机访问；普通 `webToken` 与内置通用令牌不能用于终端。
 - **游戏内命令**：`/plag` 系列子命令。
 - **纯服务端**：单机/局域网/专用服均可使用，房客和联机玩家无需安装。
 
@@ -18,11 +19,11 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 
 | 版本线 | 基准版本 | Fabric | Forge | NeoForge |
 | --- | --- | --- | --- | --- |
-| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-0.1.4.jar` | `kxcs-service-forge-1.20.x-0.1.4.jar` | `kxcs-service-neoforge-1.20.x-0.1.4.jar` |
-| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.1.4.jar` | `kxcs-service-forge-1.21.x-0.1.4.jar` | `kxcs-service-neoforge-1.21.x-0.1.4.jar` |
-| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.1.4.jar` | `kxcs-service-forge-26.x-0.1.4.jar` | `kxcs-service-neoforge-26.x-0.1.4.jar` |
+| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-0.2.0.jar` | `kxcs-service-forge-1.20.x-0.2.0.jar` | `kxcs-service-neoforge-1.20.x-0.2.0.jar` |
+| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.2.0.jar` | `kxcs-service-forge-1.21.x-0.2.0.jar` | `kxcs-service-neoforge-1.21.x-0.2.0.jar` |
+| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.2.0.jar` | `kxcs-service-forge-26.x-0.2.0.jar` | `kxcs-service-neoforge-26.x-0.2.0.jar` |
 
-发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.1.4-all-loaders.zip`。
+发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.2.0-all-loaders.zip`。
 
 ## 安装
 
@@ -39,6 +40,12 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 - **令牌**：首次启动自动生成，位于 `config/player-latency.json` 的 `webToken`，页面首次访问时输入即可。
 
 页面可以查看在线玩家、修改每个玩家的启用状态、模式、延迟、抖动、显示 ping，也支持添加离线玩家配置、重载配置和更换令牌。
+
+### 服务端终端
+
+- 页面下方“服务端终端”面板实时显示服务端日志（约 0.6 秒轮询刷新），输入框可执行全部 Minecraft 服务端命令（如 `say hello`、`list`、`op <玩家>`、`stop`），支持历史命令上下键、清空日志与自动滚动。
+- 终端令牌为独立生成的 `consoleToken`（首次启动写入 `config/player-latency.json`，同时打印在启动日志中）。在页面登录框输入 `consoleToken` 即可同时使用延迟管理与服务端终端；`webToken` 与通用令牌只能管理延迟，不能访问终端。
+- 默认仅允许本机回环地址访问终端；需要远程管理专用服时，将配置中的 `consoleAllowRemote` 改为 `true`（请务必保管好 `consoleToken`，终端权限等同于服务端控制台）。
 
 ## 命令
 
@@ -76,6 +83,9 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 | `maxDisplayPingMs` | 显示 ping 上限（默认 99999） |
 | `webEnabled` | 是否启用 Web 控制台 |
 | `webToken` | Web 控制台访问令牌 |
+| `consoleEnabled` | 是否启用网页服务端终端（默认 `true`） |
+| `consoleToken` | 网页终端独立令牌（自动生成，不接受通用令牌） |
+| `consoleAllowRemote` | 终端是否允许非本机访问（默认 `false`，仅本机回环） |
 | `profiles` | 以玩家 UUID 为键的配置，包含 `enabled`、`mode`、`delayMs`、`jitterMs`、`displayPingMs`、`name` |
 
 修改后可通过 Web 页面“重载配置”或 `/plag reload` 立即生效。
@@ -111,12 +121,12 @@ common/    纯 Java 核心：配置、会话管理、命令解析、Netty 延迟
 fabric/    Fabric 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 forge/     Forge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 neoforge/  NeoForge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
-dist/      构建好的 0.1.4 发布 jar 与汇总压缩包
+dist/      构建好的 0.2.0 发布 jar 与汇总压缩包
 ```
 
 ## 验证情况与注意事项
 
-- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权。
+- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权；0.2.0 在 Fabric 26.1.2 上验证了网页终端日志流、命令执行（`say`、`/plag`、`stop`）、独立 `consoleToken` 鉴权与页面交互。
 - Forge / NeoForge 以及其他版本线已完成构建与产物结构校验，尚未逐一进行完整运行期联调；使用中如遇问题请附带 `logs/latest.log` 反馈。
 - 单人游戏未开 LAN 时没有游戏 TCP 端口，Web UI 使用本地 `127.0.0.1:8082`；开启 LAN 后也可继续通过 LAN 端口访问同端口 Web UI。
 - 内部 mod id 保持为 `playerlatency`，配置文件仍为 `config/player-latency.json`，命令仍为 `/plag`，以便与旧版本配置兼容。

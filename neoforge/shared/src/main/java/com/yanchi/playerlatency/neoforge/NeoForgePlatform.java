@@ -64,6 +64,24 @@ public final class NeoForgePlatform implements Platform {
         }
     }
 
+    @Override
+    public java.util.concurrent.CompletableFuture<Boolean> executeServerCommand(String command) {
+        java.util.concurrent.CompletableFuture<Boolean> future = new java.util.concurrent.CompletableFuture<>();
+        try {
+            server.execute(() -> {
+                try {
+                    server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command);
+                    future.complete(Boolean.TRUE);
+                } catch (Throwable t) {
+                    future.completeExceptionally(t);
+                }
+            });
+        } catch (Throwable t) {
+            future.completeExceptionally(t);
+        }
+        return future;
+    }
+
     private static Object invoke(Object target, String... names) {
         for (String n : names) {
             try {

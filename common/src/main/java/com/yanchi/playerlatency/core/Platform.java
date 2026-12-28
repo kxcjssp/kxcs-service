@@ -1,6 +1,8 @@
 package com.yanchi.playerlatency.core;
 
 import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 加载器侧需要提供的最小能力集合。
@@ -21,5 +23,19 @@ public interface Platform {
 
     /** 立即向客户端广播一次玩家延迟信息，让显示 ping 覆盖立刻生效（原版默认 30 秒才刷新一次） */
     default void refreshPingDisplay() {
+    }
+
+    /** 服务端日志文件 latest.log 的位置（默认位于 config 目录上一级的 logs 下） */
+    default Path logFile() {
+        Path cfg = configDir();
+        Path gameDir = cfg == null ? null : cfg.getParent();
+        return gameDir == null ? Paths.get("logs", "latest.log") : gameDir.resolve("logs").resolve("latest.log");
+    }
+
+    /** 在主线程执行一条服务端控制台命令 */
+    default CompletableFuture<Boolean> executeServerCommand(String command) {
+        CompletableFuture<Boolean> f = new CompletableFuture<>();
+        f.completeExceptionally(new UnsupportedOperationException("当前平台不支持服务端命令执行"));
+        return f;
     }
 }

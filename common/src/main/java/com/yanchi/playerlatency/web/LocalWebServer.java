@@ -83,8 +83,12 @@ public final class LocalWebServer {
             }
 
             byte[] body = readBody(ex.getRequestBody());
+            String remote = "127.0.0.1";
+            if (ex.getRemoteAddress() != null && ex.getRemoteAddress().getAddress() != null) {
+                remote = ex.getRemoteAddress().getAddress().getHostAddress();
+            }
             HttpRequest req = new HttpRequest(method, path, query, ex.getProtocol(),
-                    headers, HttpParser.parseQuery(query), body);
+                    headers, HttpParser.parseQuery(query), body, remote);
             HttpResponse resp = service.handleWeb(req);
             send(ex, resp);
         } catch (Throwable t) {
