@@ -244,7 +244,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.2.6");
+        root.addProperty("version", "0.2.7");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -398,7 +398,7 @@ public final class WebUi {
                     return HttpResponse.json(400, HttpCodec.errorJson("未知的物品"));
                 }
                 Integer count = intOrNull(o, "count");
-                if (count == null || count < 1 || count > 64) {
+                if (count == null || count < 1 || count > 9999) {
                     return HttpResponse.json(400, HttpCodec.errorJson("物品数量不合法"));
                 }
                 List<String[]> enchants = new ArrayList<>();

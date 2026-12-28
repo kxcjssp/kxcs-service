@@ -157,7 +157,7 @@
 
       <div class="action-card wide">
         <div class="action-card-title">给予物品</div>
-        <div class="action-card-desc">选择物品、数量与附魔（附魔可留空，最多同时设置 3 项），附魔书会自动写入附魔书词条。</div>
+        <div class="action-card-desc">选择物品、数量与附魔（附魔可留空，点击“添加附魔”可手动扩充栏位，最多 10 项），附魔书会自动写入附魔书词条。</div>
         <div class="action-fields">
           <label class="field">
             <span class="label">物品</span>
@@ -271,37 +271,25 @@
             <span class="label">数量</span>
             <select id="countSelect">
               <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="4">4</option>
               <option value="8">8</option>
               <option value="16">16</option>
               <option value="32">32</option>
+              <option value="48">48</option>
               <option value="64" selected>64</option>
+              <option value="128">128</option>
+              <option value="256">256</option>
+              <option value="512">512</option>
+              <option value="999">999</option>
             </select>
           </label>
         </div>
-        <div class="ench-grid">
-          <label class="field">
-            <span class="label">附魔 1</span>
-            <div class="ench-row">
-              <select id="enchantSelect1" class="ench-select"></select>
-              <select id="enchantLevel1" class="ench-level" disabled></select>
-            </div>
-          </label>
-          <label class="field">
-            <span class="label">附魔 2</span>
-            <div class="ench-row">
-              <select id="enchantSelect2" class="ench-select"></select>
-              <select id="enchantLevel2" class="ench-level" disabled></select>
-            </div>
-          </label>
-          <label class="field">
-            <span class="label">附魔 3</span>
-            <div class="ench-row">
-              <select id="enchantSelect3" class="ench-select"></select>
-              <select id="enchantLevel3" class="ench-level" disabled></select>
-            </div>
-          </label>
+        <div class="ench-grid" id="enchGrid"></div>
+        <div class="btn-row">
+          <button id="addEnchantBtn" type="button">＋ 添加附魔</button>
+          <button id="giveBtn" class="primary">给予物品</button>
         </div>
-        <div class="btn-row"><button id="giveBtn" class="primary">给予物品</button></div>
       </div>
 
       <div class="action-card">
@@ -459,8 +447,8 @@
     ] }
   ];
   var enchantMax = {};
-  function initEnchantSelect(index) {
-    var sel = $('#enchantSelect' + index);
+  var MAX_ENCHANT_SLOTS = 10;
+  function initEnchantSelect(sel) {
     sel.innerHTML = '';
     var none = document.createElement('option');
     none.value = '';
@@ -479,16 +467,15 @@
       sel.appendChild(og);
     });
   }
-  function syncEnchantLevel(index) {
-    var id = $('#enchantSelect' + index).value;
-    var lv = $('#enchantLevel' + index);
+  function syncEnchantLevel(sel, lv) {
+    var id = sel.value;
+    var old = Number(lv.value) || 1;
     lv.innerHTML = '';
     if (!id) {
       lv.disabled = true;
       return;
     }
     var max = enchantMax[id] || 5;
-    var old = Number(lv.value) || 1;
     for (var i = 1; i <= max; i++) {
       var o = document.createElement('option');
       o.value = String(i);
@@ -498,21 +485,65 @@
     lv.disabled = false;
     lv.value = String(Math.min(old, max));
   }
-  for (var ei = 1; ei <= 3; ei++) {
-    (function (idx) {
-      initEnchantSelect(idx);
-      syncEnchantLevel(idx);
-      $('#enchantSelect' + idx).addEventListener('change', function () { syncEnchantLevel(idx); });
-    })(ei);
+  function renumberEnchantSlots() {
+    Array.prototype.forEach.call($('#enchGrid').children, function (label, i) {
+      var span = label.querySelector('.label');
+      if (span) span.textContent = '附魔 ' + (i + 1);
+    });
   }
+  function addEnchantSlot() {
+    var grid = $('#enchGrid');
+    if (grid.children.length >= MAX_ENCHANT_SLOTS) {
+      KXC.toast('最多添加 ' + MAX_ENCHANT_SLOTS + ' 项附魔');
+      return;
+    }
+    var field = document.createElement('label');
+    field.className = 'field';
+    var caption = document.createElement('span');
+    caption.className = 'label';
+    var row = document.createElement('div');
+    row.className = 'ench-row';
+    var sel = document.createElement('select');
+    sel.className = 'ench-select';
+    var lv = document.createElement('select');
+    lv.className = 'ench-level';
+    lv.disabled = true;
+    var rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'ench-remove';
+    rm.title = '移除该附魔栏位';
+    rm.textContent = '×';
+    initEnchantSelect(sel);
+    sel.addEventListener('change', function () { syncEnchantLevel(sel, lv); });
+    rm.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      if (grid.children.length <= 1) {
+        KXC.toast('至少保留一项附魔栏位');
+        return;
+      }
+      field.remove();
+      renumberEnchantSlots();
+    });
+    row.appendChild(sel);
+    row.appendChild(lv);
+    row.appendChild(rm);
+    field.appendChild(caption);
+    field.appendChild(row);
+    grid.appendChild(field);
+    syncEnchantLevel(sel, lv);
+    renumberEnchantSlots();
+  }
+  for (var ei = 0; ei < 3; ei++) addEnchantSlot();
+  $('#addEnchantBtn').addEventListener('click', addEnchantSlot);
   function collectEnchants() {
     var out = [];
-    for (var i = 1; i <= 3; i++) {
-      var id = $('#enchantSelect' + i).value;
-      if (!id) continue;
-      var level = Number($('#enchantLevel' + i).value) || 1;
+    Array.prototype.forEach.call(document.querySelectorAll('#enchGrid .ench-select'), function (sel) {
+      var id = sel.value;
+      if (!id) return;
+      var lv = sel.parentNode.querySelector('.ench-level');
+      var level = Number(lv && lv.value) || 1;
       if (!out.some(function (e) { return e.id === id; })) out.push({ id: id, level: level });
-    }
+    });
     return out;
   }
 
