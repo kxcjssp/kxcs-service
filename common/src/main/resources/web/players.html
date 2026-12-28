@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>玩家操作 · KXC's service 控制台</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>KXC's service 控制台</h1>
+      <p class="sub" id="serverInfo">与游戏共用端口 · 正在读取状态…</p>
+    </div>
+    <div class="top-actions">
+      <button id="refreshBtn" hidden>刷新</button>
+      <button id="reloadBtn" hidden>重载配置</button>
+      <button id="logoutBtn" hidden>更换令牌</button>
+    </div>
+  </header>
+  <nav class="pages">
+    <a href="/">状态</a>
+    <a href="/latency">延迟管理</a>
+    <a href="/players" class="active">玩家操作</a>
+    <a href="/game">游戏配置</a>
+    <a href="/console">服务端终端</a>
+  </nav>
+  <section id="authPanel" class="card">
+    <h2>输入访问令牌</h2>
+    <p>令牌在服务器启动日志里打印，也可在 config/player-latency.json 的 webToken 查看。</p>
+    <div class="auth-row">
+      <input id="tokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="webToken">
+      <button id="connectBtn" class="primary">连接</button>
+    </div>
+    <div class="msg" id="authMsg"></div>
+  </section>
+  <main id="app" hidden>
+    <section class="card action-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">玩家操作 <span class="hot-badge">快捷指令</span></div>
+          <div class="panel-desc">选择当前在线玩家与操作参数，点击按钮立即执行；实际执行的是对应的服务端原版命令。</div>
+        </div>
+        <button id="playersReloadBtn" type="button">刷新玩家</button>
+      </div>
+      <div class="target-row">
+        <label class="field">
+          <span class="label">目标玩家</span>
+          <select id="targetPlayer"></select>
+        </label>
+        <span class="badge on" id="targetBadge">在线</span>
+      </div>
+    </section>
+
+    <section class="action-grid">
+      <div class="action-card">
+        <div class="action-card-title">游戏模式</div>
+        <div class="action-card-desc">切换目标玩家的游戏模式。</div>
+        <div class="action-fields">
+          <label class="field">
+            <span class="label">模式</span>
+            <select id="modeSelect">
+              <option value="survival">生存模式</option>
+              <option value="creative">创造模式</option>
+              <option value="adventure">冒险模式</option>
+              <option value="spectator">旁观模式</option>
+            </select>
+          </label>
+        </div>
+        <div class="btn-row"><button id="modeBtn" class="primary">应用模式</button></div>
+      </div>
+
+      <div class="action-card">
+        <div class="action-card-title">状态效果</div>
+        <div class="action-card-desc">给予下拉选择的持续效果，或清除全部效果。</div>
+        <div class="action-fields">
+          <label class="field">
+            <span class="label">效果</span>
+            <select id="effectSelect">
+              <option value="speed">速度</option>
+              <option value="slowness">缓慢</option>
+              <option value="strength">力量</option>
+              <option value="regeneration">生命恢复</option>
+              <option value="night_vision">夜视</option>
+              <option value="jump_boost">跳跃提升</option>
+              <option value="invisibility">隐身</option>
+              <option value="fire_resistance">抗火</option>
+              <option value="water_breathing">水下呼吸</option>
+              <option value="slow_falling">缓降</option>
+              <option value="haste">急迫</option>
+              <option value="glowing">发光</option>
+              <option value="absorption">伤害吸收</option>
+              <option value="resistance">抗性提升</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="label">时长</span>
+            <select id="durationSelect">
+              <option value="10">10 秒</option>
+              <option value="30" selected>30 秒</option>
+              <option value="60">1 分钟</option>
+              <option value="300">5 分钟</option>
+              <option value="600">10 分钟</option>
+              <option value="3600">1 小时</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="label">等级</span>
+            <select id="ampSelect">
+              <option value="0">I</option>
+              <option value="1">II</option>
+              <option value="2">III</option>
+              <option value="3">IV</option>
+              <option value="4">V</option>
+            </select>
+          </label>
+        </div>
+        <div class="btn-row">
+          <button id="effectBtn" class="primary">给予效果</button>
+          <button id="clearEffectsBtn" type="button">清除效果</button>
+        </div>
+      </div>
+
+      <div class="action-card">
+        <div class="action-card-title">传送到玩家</div>
+        <div class="action-card-desc">把目标玩家传送到另一位在线玩家身边。</div>
+        <div class="action-fields">
+          <label class="field">
+            <span class="label">目的地玩家</span>
+            <select id="tpSelect"></select>
+          </label>
+        </div>
+        <div class="btn-row"><button id="tpBtn" class="primary">传送</button></div>
+      </div>
+
+      <div class="action-card">
+        <div class="action-card-title">经验等级</div>
+        <div class="action-card-desc">将目标玩家的经验等级直接设置为指定值。</div>
+        <div class="action-fields">
+          <label class="field">
+            <span class="label">等级</span>
+            <select id="xpSelect">
+              <option value="0">0 级</option>
+              <option value="5">5 级</option>
+              <option value="10">10 级</option>
+              <option value="20">20 级</option>
+              <option value="30">30 级</option>
+              <option value="50">50 级</option>
+              <option value="100">100 级</option>
+            </select>
+          </label>
+        </div>
+        <div class="btn-row"><button id="xpBtn" class="primary">设置等级</button></div>
+      </div>
+
+      <div class="action-card">
+        <div class="action-card-title">给予物品</div>
+        <div class="action-card-desc">给予下拉列表中的物品与数量。</div>
+        <div class="action-fields">
+          <label class="field">
+            <span class="label">物品</span>
+            <select id="itemSelect">
+              <option value="bread">面包</option>
+              <option value="apple">苹果</option>
+              <option value="golden_apple">金苹果</option>
+              <option value="cooked_beef">牛排</option>
+              <option value="iron_sword">铁剑</option>
+              <option value="iron_pickaxe">铁镐</option>
+              <option value="diamond">钻石</option>
+              <option value="diamond_sword">钻石剑</option>
+              <option value="diamond_pickaxe">钻石镐</option>
+              <option value="elytra">鞘翅</option>
+              <option value="totem_of_undying">不死图腾</option>
+              <option value="ender_pearl">末影珍珠</option>
+              <option value="oak_planks">橡木木板</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="label">数量</span>
+            <select id="countSelect">
+              <option value="1">1</option>
+              <option value="8">8</option>
+              <option value="16">16</option>
+              <option value="32">32</option>
+              <option value="64" selected>64</option>
+            </select>
+          </label>
+        </div>
+        <div class="btn-row"><button id="giveBtn" class="primary">给予物品</button></div>
+      </div>
+
+      <div class="action-card">
+        <div class="action-card-title">踢出玩家</div>
+        <div class="action-card-desc">选择原因并断开目标玩家的连接。</div>
+        <div class="action-fields">
+          <label class="field">
+            <span class="label">踢出原因</span>
+            <select id="kickReasonSelect">
+              <option value="admin">管理员操作</option>
+              <option value="maintenance">服务器维护</option>
+              <option value="test">测试踢出</option>
+            </select>
+          </label>
+        </div>
+        <div class="btn-row"><button id="kickBtn" class="danger">踢出玩家</button></div>
+      </div>
+    </section>
+
+    <section class="card action-panel">
+      <div class="action-card-title">即时操作</div>
+      <div class="action-card-desc" style="margin:4px 0 10px">点击按钮立即对上方选中的目标玩家生效。</div>
+      <div class="quick-grid" id="instantActions">
+        <button type="button" class="quick-card" data-action="heal"><strong>治疗</strong><span>瞬间恢复满生命值</span></button>
+        <button type="button" class="quick-card" data-action="feed"><strong>喂饱</strong><span>恢复饥饿与饱和度</span></button>
+        <button type="button" class="quick-card" data-action="kill"><strong>击杀</strong><span>杀死目标玩家</span></button>
+        <button type="button" class="quick-card" data-action="clear_inventory"><strong>清空背包</strong><span>清除全部物品</span></button>
+        <button type="button" class="quick-card" data-action="op"><strong>设为 OP</strong><span>授予管理员权限</span></button>
+        <button type="button" class="quick-card" data-action="deop"><strong>取消 OP</strong><span>移除管理员权限</span></button>
+      </div>
+    </section>
+
+    <section class="card result-panel">
+      <div class="panel-title">执行结果</div>
+      <pre id="actionResult" class="action-result">等待操作…</pre>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = KXC.$;
+  var pageState = null;
+  var actionLabels = {
+    heal: '治疗', feed: '喂饱', kill: '击杀', clear_inventory: '清空背包',
+    op: '设为 OP', deop: '取消 OP', gamemode: '切换游戏模式', effect: '给予状态效果',
+    clear_effects: '清除状态效果', teleport: '传送玩家', xp: '设置经验等级',
+    give: '给予物品', kick: '踢出玩家'
+  };
+
+  function showResult(text) {
+    $('#actionResult').textContent = text;
+  }
+
+  function onlinePlayers() {
+    return ((pageState && pageState.players) || []).filter(function (p) { return p.online; });
+  }
+
+  function fillSelect(sel, items, emptyText) {
+    var old = sel.value;
+    sel.innerHTML = '';
+    if (!items.length) {
+      var o = document.createElement('option');
+      o.value = '';
+      o.textContent = emptyText;
+      sel.appendChild(o);
+      return;
+    }
+    items.forEach(function (it) {
+      var o = document.createElement('option');
+      o.value = it.value;
+      o.textContent = it.text;
+      sel.appendChild(o);
+    });
+    if (items.some(function (it) { return it.value === old; })) sel.value = old;
+  }
+
+  function populatePlayers() {
+    var list = onlinePlayers();
+    var targetSel = $('#targetPlayer');
+    fillSelect(targetSel, list.map(function (p) { return { value: p.name, text: p.name }; }), '（当前没有在线玩家）');
+    var current = targetSel.value;
+    var others = list.filter(function (p) { return p.name !== current; }).map(function (p) { return { value: p.name, text: p.name }; });
+    fillSelect($('#tpSelect'), others, '（没有其他在线玩家）');
+    $('#targetBadge').textContent = list.length ? '在线' : '无在线玩家';
+    $('#targetBadge').className = 'badge ' + (list.length ? 'on' : 'off');
+  }
+
+  async function runAction(payload, label) {
+    var target = $('#targetPlayer').value;
+    if (!target) {
+      showResult('请先选择一位在线玩家（当前没有在线玩家）。');
+      KXC.toast('当前没有在线玩家');
+      return;
+    }
+    var body = Object.assign({ action: payload.action, player: target }, payload.args || {});
+    var resultBox = $('#actionResult');
+    resultBox.textContent = '正在执行：' + (label || payload.action) + ' → ' + target + ' …';
+    try {
+      var res = await KXC.api('/api/player-action', { method: 'POST', body: JSON.stringify(body) });
+      resultBox.textContent = '✔ ' + (label || payload.action) + ' → ' + target + '\n' + (res.message || '已执行');
+      KXC.toast('已执行：' + (label || payload.action));
+      if (payload.action === 'kick') {
+        setTimeout(function () { KXC.refresh(false).catch(function () {}); }, 600);
+      }
+    } catch (e) {
+      if (e.message !== 'unauthorized') {
+        resultBox.textContent = '✘ ' + (label || payload.action) + ' 失败：' + e.message;
+        KXC.toast('执行失败：' + e.message);
+      }
+    }
+  }
+
+  $('#targetPlayer').addEventListener('change', populatePlayers);
+  $('#playersReloadBtn').addEventListener('click', function () { KXC.refresh(true).catch(function (e) { if (e.message !== 'unauthorized') KXC.toast('刷新失败: ' + e.message); }); });
+
+  $('#modeBtn').addEventListener('click', function () {
+    runAction({ action: 'gamemode', args: { mode: $('#modeSelect').value } }, '切换游戏模式');
+  });
+  $('#effectBtn').addEventListener('click', function () {
+    runAction({ action: 'effect', args: { effect: $('#effectSelect').value, seconds: Number($('#durationSelect').value), amplifier: Number($('#ampSelect').value) } }, '给予状态效果');
+  });
+  $('#clearEffectsBtn').addEventListener('click', function () { runAction({ action: 'clear_effects' }, '清除状态效果'); });
+  $('#tpBtn').addEventListener('click', function () {
+    if (!$('#tpSelect').value) { KXC.toast('没有其他在线玩家可传送'); return; }
+    runAction({ action: 'teleport', args: { target: $('#tpSelect').value } }, '传送玩家');
+  });
+  $('#xpBtn').addEventListener('click', function () {
+    runAction({ action: 'xp', args: { levels: Number($('#xpSelect').value) } }, '设置经验等级');
+  });
+  $('#giveBtn').addEventListener('click', function () {
+    runAction({ action: 'give', args: { item: $('#itemSelect').value, count: Number($('#countSelect').value) } }, '给予物品');
+  });
+  $('#kickBtn').addEventListener('click', function () {
+    runAction({ action: 'kick', args: { reason: $('#kickReasonSelect').value } }, '踢出玩家');
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('#instantActions [data-action]'), function (btn) {
+    btn.addEventListener('click', function () {
+      var action = btn.getAttribute('data-action');
+      runAction({ action: action }, actionLabels[action] || action);
+    });
+  });
+
+  KXC.boot(function (state) {
+    pageState = state;
+    populatePlayers();
+    showResult('已连接，选择玩家后执行操作。');
+  });
+})();
+</script>
+</body>
+</html>

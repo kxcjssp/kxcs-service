@@ -164,6 +164,18 @@ details.add summary { cursor: pointer; font-weight: 600; }
 .toggle input:focus-visible + .slider { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
 .toggle input:disabled + .slider { opacity: .6; cursor: default; }
 .rules-empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
+.action-panel { margin-bottom: 16px; }
+.target-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.target-row .field { flex: 1 1 240px; max-width: 360px; }
+.action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-bottom: 16px; background: transparent; border: none; box-shadow: none; padding: 0; }
+.action-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 10px; }
+.action-card-title { font-size: 14px; font-weight: 650; }
+.action-card-desc { color: var(--muted); font-size: 12px; margin-top: -6px; }
+.action-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.action-card .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+.action-card .btn-row button { flex: 1 1 100px; }
+.result-panel { margin-bottom: 16px; }
+.action-result { margin: 10px 0 0; background: var(--muted-card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; min-height: 42px; }
 .console-panel { margin-bottom: 16px; }
 .terminal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .terminal-head strong { font-size: 15px; }

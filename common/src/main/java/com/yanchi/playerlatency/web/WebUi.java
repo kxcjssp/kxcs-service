@@ -79,6 +79,9 @@ public final class WebUi {
                 }
                 return HttpResponse.json(405, HttpCodec.errorJson("方法不允许"));
             }
+            if (path.equals("/api/player-action") && "POST".equals(req.method)) {
+                return playerAction(svc, req);
+            }
             if (path.equals("/api/reload") && "POST".equals(req.method)) {
                 svc.reloadConfig();
                 return HttpResponse.json(200, stateJson(svc));
@@ -204,7 +207,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.2.4");
+        root.addProperty("version", "0.2.5");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -256,6 +259,193 @@ public final class WebUi {
         }
         root.add("rules", arr);
         return root.toString();
+    }
+
+    private static HttpResponse playerAction(LatencyService svc, HttpRequest req) {
+        if (!svc.configs().isConsoleEnabled()) {
+            return HttpResponse.json(403, HttpCodec.errorJson("玩家操作页未启用（consoleEnabled=false）"));
+        }
+        if (!svc.configs().isConsoleAllowRemote() && !isLoopback(req.remoteAddress)) {
+            return HttpResponse.json(403, HttpCodec.errorJson("玩家操作默认仅允许本机访问（consoleAllowRemote=false）"));
+        }
+        JsonObject o;
+        try {
+            JsonElement el = JsonParser.parseString(new String(req.body, StandardCharsets.UTF_8));
+            if (!el.isJsonObject()) {
+                return HttpResponse.json(400, HttpCodec.errorJson("请求体必须是 JSON 对象"));
+            }
+            o = el.getAsJsonObject();
+        } catch (Exception e) {
+            return HttpResponse.json(400, HttpCodec.errorJson("JSON 格式错误"));
+        }
+        String action = str(o, "action");
+        String player = str(o, "player");
+        if (action == null || action.isEmpty()) {
+            return HttpResponse.json(400, HttpCodec.errorJson("缺少 action"));
+        }
+        if (player == null || !player.matches("[A-Za-z0-9_]{1,16}")) {
+            return HttpResponse.json(400, HttpCodec.errorJson("玩家名称不合法"));
+        }
+        PlayerEntry target = findOnlinePlayer(svc, player);
+        if (target == null) {
+            return HttpResponse.json(400, HttpCodec.errorJson("玩家不在线或不存在: " + player));
+        }
+        String targetName = target.name.isEmpty() ? target.uuid : target.name;
+        String command;
+        switch (action) {
+            case "gamemode": {
+                String mode = str(o, "mode");
+                if (!isOneOf(mode, "survival", "creative", "adventure", "spectator")) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("未知的游戏模式"));
+                }
+                command = "gamemode " + mode + " " + targetName;
+                break;
+            }
+            case "effect": {
+                String effect = str(o, "effect");
+                if (!isOneOf(effect, "speed", "slowness", "strength", "regeneration", "night_vision",
+                        "jump_boost", "invisibility", "fire_resistance", "water_breathing", "slow_falling",
+                        "haste", "glowing", "absorption", "resistance", "saturation")) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("未知的状态效果"));
+                }
+                Integer duration = intOrNull(o, "seconds");
+                Integer amplifier = intOrNull(o, "amplifier");
+                if (duration == null || duration < 1 || duration > 7200) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("效果时长不合法"));
+                }
+                if (amplifier == null || amplifier < 0 || amplifier > 9) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("效果等级不合法"));
+                }
+                command = "effect give " + targetName + " minecraft:" + effect + " " + duration + " " + amplifier;
+                break;
+            }
+            case "clear_effects":
+                command = "effect clear " + targetName;
+                break;
+            case "heal":
+                command = "effect give " + targetName + " minecraft:instant_health 1 10";
+                break;
+            case "feed":
+                command = "effect give " + targetName + " minecraft:saturation 1 20";
+                break;
+            case "kill":
+                command = "kill " + targetName;
+                break;
+            case "clear_inventory":
+                command = "clear " + targetName;
+                break;
+            case "teleport": {
+                String to = str(o, "target");
+                if (to == null || !to.matches("[A-Za-z0-9_]{1,16}")) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("传送目标不合法"));
+                }
+                PlayerEntry dst = findOnlinePlayer(svc, to);
+                if (dst == null) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("传送目标不在线或不存在: " + to));
+                }
+                String dstName = dst.name.isEmpty() ? dst.uuid : dst.name;
+                command = "tp " + targetName + " " + dstName;
+                break;
+            }
+            case "xp": {
+                Integer levels = intOrNull(o, "levels");
+                if (levels == null || levels < 0 || levels > 10000) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("经验等级不合法"));
+                }
+                command = "experience set " + targetName + " " + levels + " levels";
+                break;
+            }
+            case "give": {
+                String item = str(o, "item");
+                if (!isOneOf(item, "bread", "apple", "golden_apple", "cooked_beef", "iron_sword",
+                        "iron_pickaxe", "diamond", "diamond_sword", "diamond_pickaxe", "elytra",
+                        "totem_of_undying", "ender_pearl", "oak_planks")) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("未知的物品"));
+                }
+                Integer count = intOrNull(o, "count");
+                if (count == null || count < 1 || count > 64) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("物品数量不合法"));
+                }
+                command = "give " + targetName + " minecraft:" + item + " " + count;
+                break;
+            }
+            case "op":
+                command = "op " + targetName;
+                break;
+            case "deop":
+                command = "deop " + targetName;
+                break;
+            case "kick": {
+                String reasonKey = str(o, "reason");
+                String reason;
+                if ("admin".equals(reasonKey)) {
+                    reason = "由管理员操作踢出";
+                } else if ("maintenance".equals(reasonKey)) {
+                    reason = "服务器维护中";
+                } else if ("test".equals(reasonKey)) {
+                    reason = "测试踢出";
+                } else {
+                    return HttpResponse.json(400, HttpCodec.errorJson("未知的踢出原因"));
+                }
+                command = "kick " + targetName + " " + reason;
+                break;
+            }
+            default:
+                return HttpResponse.json(400, HttpCodec.errorJson("未知操作: " + action));
+        }
+        try {
+            svc.platform().executeServerCommand(command).get(8, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception e) {
+            return HttpResponse.json(500, HttpCodec.errorJson("执行失败: " + e.getMessage()));
+        }
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("command", command);
+        root.addProperty("message", "已执行: " + command);
+        return HttpResponse.json(200, root.toString());
+    }
+
+    private static PlayerEntry findOnlinePlayer(LatencyService svc, String name) {
+        for (PlayerEntry e : svc.listPlayers()) {
+            if (e.online && e.name != null && e.name.equalsIgnoreCase(name)) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    private static String str(JsonObject o, String key) {
+        if (!o.has(key) || o.get(key).isJsonNull()) {
+            return null;
+        }
+        try {
+            return o.get(key).getAsString().trim();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Integer intOrNull(JsonObject o, String key) {
+        if (!o.has(key) || o.get(key).isJsonNull()) {
+            return null;
+        }
+        try {
+            return o.get(key).getAsInt();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean isOneOf(String value, String... allowed) {
+        if (value == null) {
+            return false;
+        }
+        for (String a : allowed) {
+            if (a.equals(value)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static HttpResponse saveGameRule(LatencyService svc, HttpRequest req) {
@@ -371,6 +561,9 @@ public final class WebUi {
             case "/latency":
             case "/latency.html":
                 return "latency.html";
+            case "/players":
+            case "/players.html":
+                return "players.html";
             case "/game":
             case "/game.html":
                 return "game.html";
