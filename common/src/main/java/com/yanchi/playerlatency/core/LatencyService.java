@@ -65,13 +65,15 @@ public final class LatencyService {
             int port = platform.serverPort();
             if (port > 0) {
                 platform.info("Web 控制台（与游戏同端口）: http://<服务器地址>:" + port + "/");
-            } else {
+            } else if (platform.isIntegratedServer()) {
                 try {
                     svc.localWeb = LocalWebServer.start(svc);
                     platform.info("Web 控制台（单机本地）: http://127.0.0.1:" + LocalWebServer.PORT + "/");
                 } catch (Throwable e) {
                     platform.warn("无法在 127.0.0.1:" + LocalWebServer.PORT + " 启动单机 Web 控制台: " + e.getMessage());
                 }
+            } else {
+                platform.info("Web 控制台（与游戏同端口）: http://<服务器地址>:<游戏端口>/");
             }
             platform.info("Web 控制台访问令牌: " + svc.configs.token() + " （见 config/player-latency.json 的 webToken）");
         }

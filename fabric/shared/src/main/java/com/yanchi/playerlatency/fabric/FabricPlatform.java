@@ -65,6 +65,11 @@ public final class FabricPlatform implements Platform {
     }
 
     @Override
+    public boolean isIntegratedServer() {
+        return !server.isDedicatedServer();
+    }
+
+    @Override
     public Object gameRulesHandle() {
         return server.getGameRules();
     }

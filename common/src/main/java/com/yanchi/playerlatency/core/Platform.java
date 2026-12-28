@@ -32,6 +32,11 @@ public interface Platform {
         return gameDir == null ? Paths.get("logs", "latest.log") : gameDir.resolve("logs").resolve("latest.log");
     }
 
+    /** 是否单人集成的内置服务端 */
+    default boolean isIntegratedServer() {
+        return false;
+    }
+
     /** 当前世界的游戏规则( GameRules )句柄；由各加载器平台直接返回，供通用反射层按版本解析 */
     default Object gameRulesHandle() {
         return null;

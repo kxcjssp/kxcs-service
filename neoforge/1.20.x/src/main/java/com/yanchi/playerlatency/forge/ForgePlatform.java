@@ -51,6 +51,12 @@ public final class ForgePlatform implements Platform {
     }
 
     @Override
+    public boolean isIntegratedServer() {
+        Object dedicated = invoke(server, "isDedicatedServer", "m_129918_");
+        return dedicated instanceof Boolean b && !b;
+    }
+
+    @Override
     public Object gameRulesHandle() {
         return invoke(server, "getGameRules", "m_129900_");
     }
