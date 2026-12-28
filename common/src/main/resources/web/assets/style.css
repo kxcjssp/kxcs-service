@@ -174,6 +174,12 @@ details.add summary { cursor: pointer; font-weight: 600; }
 .action-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .action-card .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
 .action-card .btn-row button { flex: 1 1 100px; }
+.action-card.wide { grid-column: 1 / -1; }
+.ench-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+.ench-row { display: flex; gap: 6px; }
+.ench-row .ench-select { flex: 1 1 auto; min-width: 0; }
+.ench-row .ench-level { flex: 0 0 72px; }
+.ench-row select:disabled { opacity: .45; cursor: not-allowed; }
 .result-panel { margin-bottom: 16px; }
 .action-result { margin: 10px 0 0; background: var(--muted-card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; min-height: 42px; }
 .console-panel { margin-bottom: 16px; }

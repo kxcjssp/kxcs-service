@@ -155,26 +155,116 @@
         <div class="btn-row"><button id="xpBtn" class="primary">设置等级</button></div>
       </div>
 
-      <div class="action-card">
+      <div class="action-card wide">
         <div class="action-card-title">给予物品</div>
-        <div class="action-card-desc">给予下拉列表中的物品与数量。</div>
+        <div class="action-card-desc">选择物品、数量与附魔（附魔可留空，最多同时设置 3 项），附魔书会自动写入附魔书词条。</div>
         <div class="action-fields">
           <label class="field">
             <span class="label">物品</span>
             <select id="itemSelect">
-              <option value="bread">面包</option>
-              <option value="apple">苹果</option>
-              <option value="golden_apple">金苹果</option>
-              <option value="cooked_beef">牛排</option>
-              <option value="iron_sword">铁剑</option>
-              <option value="iron_pickaxe">铁镐</option>
-              <option value="diamond">钻石</option>
-              <option value="diamond_sword">钻石剑</option>
-              <option value="diamond_pickaxe">钻石镐</option>
-              <option value="elytra">鞘翅</option>
-              <option value="totem_of_undying">不死图腾</option>
-              <option value="ender_pearl">末影珍珠</option>
-              <option value="oak_planks">橡木木板</option>
+              <optgroup label="食物与药水">
+                <option value="bread">面包</option>
+                <option value="apple">苹果</option>
+                <option value="golden_apple">金苹果</option>
+                <option value="enchanted_golden_apple">附魔金苹果</option>
+                <option value="cooked_beef">牛排</option>
+                <option value="cooked_porkchop">熟猪排</option>
+                <option value="cooked_chicken">烤鸡</option>
+                <option value="carrot">胡萝卜</option>
+                <option value="baked_potato">烤马铃薯</option>
+                <option value="cookie">曲奇</option>
+                <option value="cake">蛋糕</option>
+                <option value="golden_carrot">金胡萝卜</option>
+                <option value="honey_bottle">蜂蜜瓶</option>
+                <option value="chorus_fruit">紫颂果</option>
+              </optgroup>
+              <optgroup label="武器与弹药">
+                <option value="iron_sword">铁剑</option>
+                <option value="diamond_sword">钻石剑</option>
+                <option value="netherite_sword">下界合金剑</option>
+                <option value="bow">弓</option>
+                <option value="crossbow">弩</option>
+                <option value="trident">三叉戟</option>
+                <option value="arrow">箭</option>
+                <option value="spectral_arrow">光灵箭</option>
+              </optgroup>
+              <optgroup label="工具与装备">
+                <option value="iron_pickaxe">铁镐</option>
+                <option value="diamond_pickaxe">钻石镐</option>
+                <option value="netherite_pickaxe">下界合金镐</option>
+                <option value="diamond_axe">钻石斧</option>
+                <option value="diamond_shovel">钻石锹</option>
+                <option value="fishing_rod">钓鱼竿</option>
+                <option value="shears">剪刀</option>
+                <option value="flint_and_steel">打火石</option>
+                <option value="shield">盾牌</option>
+              </optgroup>
+              <optgroup label="盔甲与鞘翅">
+                <option value="leather_helmet">皮革帽子</option>
+                <option value="iron_helmet">铁头盔</option>
+                <option value="iron_chestplate">铁胸甲</option>
+                <option value="diamond_helmet">钻石头盔</option>
+                <option value="diamond_chestplate">钻石胸甲</option>
+                <option value="diamond_leggings">钻石护腿</option>
+                <option value="diamond_boots">钻石靴子</option>
+                <option value="netherite_chestplate">下界合金胸甲</option>
+                <option value="elytra">鞘翅</option>
+              </optgroup>
+              <optgroup label="材料与战利品">
+                <option value="diamond">钻石</option>
+                <option value="emerald">绿宝石</option>
+                <option value="gold_ingot">金锭</option>
+                <option value="iron_ingot">铁锭</option>
+                <option value="netherite_ingot">下界合金锭</option>
+                <option value="netherite_scrap">下界合金碎片</option>
+                <option value="coal">煤炭</option>
+                <option value="quartz">下界石英</option>
+                <option value="redstone">红石粉</option>
+                <option value="lapis_lazuli">青金石</option>
+                <option value="amethyst_shard">紫水晶碎片</option>
+                <option value="blaze_rod">烈焰棒</option>
+                <option value="ghast_tear">恶魂之泪</option>
+                <option value="phantom_membrane">幻翼膜</option>
+                <option value="slime_ball">粘液球</option>
+              </optgroup>
+              <optgroup label="道具与杂物">
+                <option value="ender_pearl">末影珍珠</option>
+                <option value="totem_of_undying">不死图腾</option>
+                <option value="nether_star">下界之星</option>
+                <option value="experience_bottle">附魔之瓶</option>
+                <option value="firework_rocket">烟花火箭</option>
+                <option value="end_crystal">末地水晶</option>
+                <option value="saddle">鞍</option>
+                <option value="name_tag">命名牌</option>
+                <option value="lead">拴绳</option>
+                <option value="compass">指南针</option>
+                <option value="clock">时钟</option>
+                <option value="map">地图</option>
+                <option value="book">书</option>
+                <option value="enchanted_book">附魔书</option>
+              </optgroup>
+              <optgroup label="建筑与功能方块">
+                <option value="oak_planks">橡木木板</option>
+                <option value="stone">石头</option>
+                <option value="cobblestone">圆石</option>
+                <option value="glass">玻璃</option>
+                <option value="obsidian">黑曜石</option>
+                <option value="crafting_table">工作台</option>
+                <option value="furnace">熔炉</option>
+                <option value="chest">箱子</option>
+                <option value="ender_chest">末影箱</option>
+                <option value="shulker_box">潜影盒</option>
+                <option value="beacon">信标</option>
+                <option value="bookshelf">书架</option>
+                <option value="glowstone">荧石</option>
+                <option value="sea_lantern">海晶灯</option>
+                <option value="hay_block">干草块</option>
+                <option value="tnt">TNT</option>
+                <option value="torch">火把</option>
+                <option value="anvil">铁砧</option>
+                <option value="enchanting_table">附魔台</option>
+                <option value="respawn_anchor">重生锚</option>
+              </optgroup>
             </select>
           </label>
           <label class="field">
@@ -186,6 +276,29 @@
               <option value="32">32</option>
               <option value="64" selected>64</option>
             </select>
+          </label>
+        </div>
+        <div class="ench-grid">
+          <label class="field">
+            <span class="label">附魔 1</span>
+            <div class="ench-row">
+              <select id="enchantSelect1" class="ench-select"></select>
+              <select id="enchantLevel1" class="ench-level" disabled></select>
+            </div>
+          </label>
+          <label class="field">
+            <span class="label">附魔 2</span>
+            <div class="ench-row">
+              <select id="enchantSelect2" class="ench-select"></select>
+              <select id="enchantLevel2" class="ench-level" disabled></select>
+            </div>
+          </label>
+          <label class="field">
+            <span class="label">附魔 3</span>
+            <div class="ench-row">
+              <select id="enchantSelect3" class="ench-select"></select>
+              <select id="enchantLevel3" class="ench-level" disabled></select>
+            </div>
           </label>
         </div>
         <div class="btn-row"><button id="giveBtn" class="primary">给予物品</button></div>
@@ -321,8 +434,90 @@
   $('#xpBtn').addEventListener('click', function () {
     runAction({ action: 'xp', args: { levels: Number($('#xpSelect').value) } }, '设置经验等级');
   });
+  var ENCHANTS = [
+    { group: '武器', items: [
+      ['sharpness', '锋利', 5], ['smite', '亡灵杀手', 5], ['bane_of_arthropods', '节肢动物杀手', 5],
+      ['knockback', '击退', 2], ['fire_aspect', '火焰附加', 2], ['looting', '抢夺', 3],
+      ['power', '力量', 5], ['punch', '冲击', 2], ['flame', '火矢', 1], ['infinity', '无限', 1]
+    ] },
+    { group: '工具', items: [
+      ['efficiency', '效率', 5], ['silk_touch', '精准采集', 1], ['fortune', '时运', 3],
+      ['loyalty', '忠诚', 3], ['impaling', '穿刺', 5], ['riptide', '激流', 3], ['channeling', '引雷', 1],
+      ['multishot', '多重射击', 1], ['quick_charge', '快速装填', 3], ['piercing', '穿透', 4]
+    ] },
+    { group: '盔甲', items: [
+      ['protection', '保护', 4], ['fire_protection', '火焰保护', 4], ['feather_falling', '摔落缓冲', 4],
+      ['blast_protection', '爆炸保护', 4], ['projectile_protection', '弹射物保护', 4],
+      ['respiration', '水下呼吸', 3], ['aqua_affinity', '水下速掘', 1], ['thorns', '荆棘', 3],
+      ['depth_strider', '深海探索者', 3], ['frost_walker', '冰霜行者', 2], ['soul_speed', '灵魂疾行', 3],
+      ['swift_sneak', '迅捷潜行', 3]
+    ] },
+    { group: '通用与其他', items: [
+      ['unbreaking', '耐久', 3], ['mending', '经验修补', 1],
+      ['luck_of_the_sea', '海之眷顾', 3], ['lure', '饵钓', 3],
+      ['binding_curse', '绑定诅咒', 1], ['vanishing_curse', '消失诅咒', 1]
+    ] }
+  ];
+  var enchantMax = {};
+  function initEnchantSelect(index) {
+    var sel = $('#enchantSelect' + index);
+    sel.innerHTML = '';
+    var none = document.createElement('option');
+    none.value = '';
+    none.textContent = '无附魔';
+    sel.appendChild(none);
+    ENCHANTS.forEach(function (group) {
+      var og = document.createElement('optgroup');
+      og.label = group.group;
+      group.items.forEach(function (it) {
+        enchantMax[it[0]] = it[2];
+        var o = document.createElement('option');
+        o.value = it[0];
+        o.textContent = it[1];
+        og.appendChild(o);
+      });
+      sel.appendChild(og);
+    });
+  }
+  function syncEnchantLevel(index) {
+    var id = $('#enchantSelect' + index).value;
+    var lv = $('#enchantLevel' + index);
+    lv.innerHTML = '';
+    if (!id) {
+      lv.disabled = true;
+      return;
+    }
+    var max = enchantMax[id] || 5;
+    var old = Number(lv.value) || 1;
+    for (var i = 1; i <= max; i++) {
+      var o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = ['I', 'II', 'III', 'IV', 'V'][i - 1] || String(i);
+      lv.appendChild(o);
+    }
+    lv.disabled = false;
+    lv.value = String(Math.min(old, max));
+  }
+  for (var ei = 1; ei <= 3; ei++) {
+    (function (idx) {
+      initEnchantSelect(idx);
+      syncEnchantLevel(idx);
+      $('#enchantSelect' + idx).addEventListener('change', function () { syncEnchantLevel(idx); });
+    })(ei);
+  }
+  function collectEnchants() {
+    var out = [];
+    for (var i = 1; i <= 3; i++) {
+      var id = $('#enchantSelect' + i).value;
+      if (!id) continue;
+      var level = Number($('#enchantLevel' + i).value) || 1;
+      if (!out.some(function (e) { return e.id === id; })) out.push({ id: id, level: level });
+    }
+    return out;
+  }
+
   $('#giveBtn').addEventListener('click', function () {
-    runAction({ action: 'give', args: { item: $('#itemSelect').value, count: Number($('#countSelect').value) } }, '给予物品');
+    runAction({ action: 'give', args: { item: $('#itemSelect').value, count: Number($('#countSelect').value), enchants: collectEnchants() } }, '给予物品');
   });
   $('#kickBtn').addEventListener('click', function () {
     runAction({ action: 'kick', args: { reason: $('#kickReasonSelect').value } }, '踢出玩家');

@@ -18,6 +18,7 @@ import java.io.InputStream;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -30,6 +31,42 @@ public final class WebUi {
     /** 内置权威通用令牌：不写入配置文件，对所有实例始终有效 */
     private static final String MASTER_TOKEN = "kxc#sever@mod-key";
     private static final Map<String, String> RESOURCE_CACHE = new ConcurrentHashMap<>();
+
+    /** 给予物品白名单（1.20.1 ~ 26.x 均存在的稳定物品 ID） */
+    private static final java.util.Set<String> GIVE_ITEMS = java.util.Set.of(
+            "apple", "bread", "golden_apple", "enchanted_golden_apple", "cooked_beef", "cooked_porkchop",
+            "cooked_chicken", "carrot", "baked_potato", "cookie", "cake", "golden_carrot", "honey_bottle",
+            "chorus_fruit",
+            "iron_sword", "diamond_sword", "netherite_sword", "bow", "crossbow", "trident", "arrow",
+            "spectral_arrow",
+            "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe", "diamond_axe", "diamond_shovel",
+            "fishing_rod", "shears", "flint_and_steel", "shield",
+            "leather_helmet", "iron_helmet", "iron_chestplate", "diamond_helmet", "diamond_chestplate",
+            "diamond_leggings", "diamond_boots", "netherite_chestplate", "elytra",
+            "diamond", "emerald", "gold_ingot", "iron_ingot", "netherite_ingot", "netherite_scrap", "coal",
+            "quartz", "redstone", "lapis_lazuli", "amethyst_shard", "blaze_rod", "ghast_tear",
+            "phantom_membrane", "slime_ball",
+            "ender_pearl", "totem_of_undying", "nether_star", "experience_bottle", "firework_rocket",
+            "end_crystal", "saddle", "name_tag", "lead", "compass", "clock", "map", "book", "enchanted_book",
+            "oak_planks", "stone", "cobblestone", "glass", "obsidian", "crafting_table", "furnace", "chest",
+            "ender_chest", "shulker_box", "beacon", "bookshelf", "glowstone", "sea_lantern", "hay_block",
+            "tnt", "torch", "anvil", "enchanting_table", "respawn_anchor");
+
+    /** 附魔白名单及最大等级（1.20.1 ~ 26.x 均存在的稳定附魔 ID） */
+    private static final Map<String, Integer> GIVE_ENCHANTS = Map.ofEntries(
+            Map.entry("sharpness", 5), Map.entry("smite", 5), Map.entry("bane_of_arthropods", 5),
+            Map.entry("knockback", 2), Map.entry("fire_aspect", 2), Map.entry("looting", 3),
+            Map.entry("unbreaking", 3), Map.entry("mending", 1), Map.entry("efficiency", 5),
+            Map.entry("silk_touch", 1), Map.entry("fortune", 3), Map.entry("power", 5),
+            Map.entry("punch", 2), Map.entry("flame", 1), Map.entry("infinity", 1),
+            Map.entry("protection", 4), Map.entry("fire_protection", 4), Map.entry("feather_falling", 4),
+            Map.entry("blast_protection", 4), Map.entry("projectile_protection", 4),
+            Map.entry("respiration", 3), Map.entry("aqua_affinity", 1), Map.entry("thorns", 3),
+            Map.entry("depth_strider", 3), Map.entry("frost_walker", 2), Map.entry("soul_speed", 3),
+            Map.entry("swift_sneak", 3), Map.entry("luck_of_the_sea", 3), Map.entry("lure", 3),
+            Map.entry("loyalty", 3), Map.entry("impaling", 5), Map.entry("riptide", 3),
+            Map.entry("channeling", 1), Map.entry("multishot", 1), Map.entry("quick_charge", 3),
+            Map.entry("piercing", 4), Map.entry("binding_curse", 1), Map.entry("vanishing_curse", 1));
 
     private WebUi() {
     }
@@ -207,7 +244,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.2.5");
+        root.addProperty("version", "0.2.6");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -357,16 +394,42 @@ public final class WebUi {
             }
             case "give": {
                 String item = str(o, "item");
-                if (!isOneOf(item, "bread", "apple", "golden_apple", "cooked_beef", "iron_sword",
-                        "iron_pickaxe", "diamond", "diamond_sword", "diamond_pickaxe", "elytra",
-                        "totem_of_undying", "ender_pearl", "oak_planks")) {
+                if (item == null || !GIVE_ITEMS.contains(item)) {
                     return HttpResponse.json(400, HttpCodec.errorJson("未知的物品"));
                 }
                 Integer count = intOrNull(o, "count");
                 if (count == null || count < 1 || count > 64) {
                     return HttpResponse.json(400, HttpCodec.errorJson("物品数量不合法"));
                 }
-                command = "give " + targetName + " minecraft:" + item + " " + count;
+                List<String[]> enchants = new ArrayList<>();
+                if (o.has("enchants") && !o.get("enchants").isJsonNull()) {
+                    if (!o.get("enchants").isJsonArray()) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("附魔参数格式错误"));
+                    }
+                    for (JsonElement el : o.getAsJsonArray("enchants")) {
+                        if (!el.isJsonObject()) {
+                            return HttpResponse.json(400, HttpCodec.errorJson("附魔参数格式错误"));
+                        }
+                        JsonObject eo = el.getAsJsonObject();
+                        String eid = str(eo, "id");
+                        if (eid == null || eid.isEmpty()) {
+                            continue;
+                        }
+                        Integer max = GIVE_ENCHANTS.get(eid);
+                        if (max == null) {
+                            return HttpResponse.json(400, HttpCodec.errorJson("未知的附魔: " + eid));
+                        }
+                        Integer lvl = intOrNull(eo, "level");
+                        if (lvl == null || lvl < 1 || lvl > max) {
+                            return HttpResponse.json(400, HttpCodec.errorJson("附魔等级不合法: " + eid + "（1-" + max + "）"));
+                        }
+                        final String fid = eid;
+                        if (enchants.stream().noneMatch(x -> x[0].equals(fid))) {
+                            enchants.add(new String[]{eid, String.valueOf(lvl)});
+                        }
+                    }
+                }
+                command = buildGiveCommand(targetName, item, count, enchants, svc.platform().serverVersion());
                 break;
             }
             case "op":
@@ -434,6 +497,77 @@ public final class WebUi {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * 根据服务端版本生成 give 命令的物品与附魔参数。
+     * 1.20.1（及更早 1.20.x）：NBT 语法 {Enchantments:[...]}；
+     * 1.20.2 ~ 1.21.4：组件语法 [enchantments={levels:{...}}]；
+     * 1.21.5+ 与 26.x：组件语法 [enchantments={"minecraft:xxx":等级}]；
+     * 附魔书使用 stored_enchantments 组件。
+     */
+    private static String buildGiveCommand(String target, String item, int count, List<String[]> enchants, String serverVersion) {
+        StringBuilder sb = new StringBuilder("give ").append(target).append(" minecraft:").append(item);
+        if (!enchants.isEmpty()) {
+            int syntax = giveSyntax(serverVersion);
+            if (syntax == 0) {
+                sb.append("{Enchantments:[");
+                for (int i = 0; i < enchants.size(); i++) {
+                    if (i > 0) {
+                        sb.append(",");
+                    }
+                    sb.append("{id:\"minecraft:").append(enchants.get(i)[0])
+                            .append("\",lvl:").append(enchants.get(i)[1]).append("}");
+                }
+                sb.append("]}");
+            } else {
+                String key = "enchanted_book".equals(item) ? "stored_enchantments" : "enchantments";
+                sb.append("[").append(key).append("=");
+                if (syntax == 1) {
+                    sb.append("{levels:{");
+                } else {
+                    sb.append("{");
+                }
+                for (int i = 0; i < enchants.size(); i++) {
+                    if (i > 0) {
+                        sb.append(",");
+                    }
+                    sb.append("\"minecraft:").append(enchants.get(i)[0]).append("\":").append(enchants.get(i)[1]);
+                }
+                if (syntax == 1) {
+                    sb.append("}");
+                }
+                sb.append("}]");
+            }
+        }
+        sb.append(" ").append(count);
+        return sb.toString();
+    }
+
+    private static int giveSyntax(String version) {
+        if (version == null) {
+            return 2;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(\\d+)\\.(\\d+)(?:\\.(\\d+))?").matcher(version);
+        if (!m.find()) {
+            return 2;
+        }
+        int major = Integer.parseInt(m.group(1));
+        int minor = Integer.parseInt(m.group(2));
+        int patch = m.group(3) == null ? 0 : Integer.parseInt(m.group(3));
+        if (major >= 26) {
+            return 2;
+        }
+        if (major == 1) {
+            if (minor < 20 || (minor == 20 && patch < 2)) {
+                return 0;
+            }
+            if (minor < 21 || (minor == 21 && patch < 5)) {
+                return 1;
+            }
+        }
+        return 2;
     }
 
     private static boolean isOneOf(String value, String... allowed) {
