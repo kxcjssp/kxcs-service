@@ -12,6 +12,7 @@ import com.yanchi.playerlatency.core.PlayerEntry;
 import com.yanchi.playerlatency.game.GameRulesService;
 import com.yanchi.playerlatency.model.LatencyMode;
 import com.yanchi.playerlatency.model.PlayerProfile;
+import com.yanchi.playerlatency.permission.CommandDescriptions;
 import com.yanchi.playerlatency.permission.CommandPermissionGate;
 import com.yanchi.playerlatency.permission.PermissionService;
 
@@ -252,7 +253,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.3.0");
+        root.addProperty("version", "0.3.1");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -785,6 +786,7 @@ public final class WebUi {
         JsonObject o = new JsonObject();
         o.addProperty("path", e.path);
         o.addProperty("name", e.name);
+        o.addProperty("description", CommandDescriptions.describe(e.path));
         JsonArray children = new JsonArray();
         if (e.children != null) {
             for (CommandPermissionGate.CommandEntry c : e.children) {

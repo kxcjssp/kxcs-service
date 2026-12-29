@@ -106,11 +106,11 @@
         <label class="field perm-level-field">
           <span class="label">权限等级</span>
           <select id="playerLevel">
-            <option value="0">0 级</option>
-            <option value="1">1 级</option>
-            <option value="2">2 级</option>
-            <option value="3">3 级</option>
-            <option value="4">4 级</option>
+            <option value="0">0 级 · 普通玩家</option>
+            <option value="1">1 级 · 基础成员</option>
+            <option value="2">2 级 · 游戏管理</option>
+            <option value="3">3 级 · 服务器管理</option>
+            <option value="4">4 级 · 服主</option>
           </select>
         </label>
         <span class="badge" id="playerStateBadge">-</span>
@@ -167,6 +167,16 @@
   var playerVisiblePaths = [];
 
   var MODE_LABEL = { inherit: '跟随原版', strict: '严格白名单' };
+  var LEVEL_DESC = {
+    0: '普通玩家',
+    1: '基础成员',
+    2: '游戏管理',
+    3: '服务器管理',
+    4: '服主'
+  };
+  function levelLabel(lv) {
+    return '等级 ' + lv + '（' + (LEVEL_DESC[lv] || '自定义') + '）';
+  }
   var RULE_LABEL = { inherit: '默认', allow: '允许', deny: '禁止' };
 
   function initLevelDraft(level) {
@@ -222,8 +232,11 @@
       visibleOut.push(node.path);
       var row = el('div', 'cmd-row' + (depth > 0 ? ' child' : ''));
       var info = el('div', 'cmd-info');
-      info.appendChild(el('span', 'cmd-name', node.name));
-      if (depth > 0) info.appendChild(el('span', 'cmd-path', node.path));
+      var meta = el('div', 'cmd-meta');
+      meta.appendChild(el('span', 'cmd-name', node.name));
+      if (depth > 0) meta.appendChild(el('span', 'cmd-path', node.path));
+      info.appendChild(meta);
+      if (node.description) info.appendChild(el('span', 'cmd-desc', node.description));
       row.appendChild(info);
       var sel = document.createElement('select');
       sel.className = 'cmd-rule';
@@ -261,7 +274,7 @@
         var b = document.createElement('button');
         b.type = 'button';
         b.className = 'level-tab' + (lv === currentLevel ? ' active' : '');
-        b.textContent = '等级 ' + lv + ' · ' + (MODE_LABEL[tpl.mode] || tpl.mode) + (rules ? ' (' + rules + ')' : '');
+        b.textContent = levelLabel(lv) + ' · ' + (MODE_LABEL[tpl.mode] || tpl.mode) + (rules ? ' (' + rules + ')' : '');
         b.addEventListener('click', function () {
           if (levelDirty && lv !== currentLevel && !window.confirm('当前等级有未保存修改，切换将丢弃这些修改，继续吗？')) return;
           initLevelDraft(lv);
@@ -286,7 +299,7 @@
       if (r === 'allow') allow++; else if (r === 'deny') deny++; else rest++;
       (node.children || []).forEach(countNode);
     }
-    $('#cmdSummary').textContent = '等级 ' + currentLevel + '：共 ' + commands.length + ' 个顶层命令 · 允许 ' + allow + ' 项 · 禁止 ' + deny + ' 项 · 默认 ' + rest + ' 项';
+    $('#cmdSummary').textContent = levelLabel(currentLevel) + '：共 ' + commands.length + ' 个顶层命令 · 允许 ' + allow + ' 项 · 禁止 ' + deny + ' 项 · 默认 ' + rest + ' 项（等级名称仅作中文说明，实际可用命令由下方模板决定）';
     updateDirtyLabels();
   }
 
@@ -307,7 +320,7 @@
     players.forEach(function (p) {
       var op = document.createElement('option');
       op.value = p.uuid;
-      op.textContent = (p.name || '(未命名)') + ' · ' + (p.online ? '在线' : '离线') + ' · 等级 ' + p.level + (p.configured ? '' : '（未单独配置）');
+      op.textContent = (p.name || '(未命名)') + ' · ' + (p.online ? '在线' : '离线') + ' · ' + levelLabel(p.level) + (p.configured ? '' : '（未单独配置）');
       sel.appendChild(op);
       if (p.uuid === prev) found = true;
     });
@@ -506,7 +519,7 @@
         await post({ action: 'set_level_template', level: currentLevel, mode: $('#levelMode').value, rules: rules });
         initLevelDraft(currentLevel);
         renderAll();
-        KXC.toast('等级 ' + currentLevel + ' 模板已保存');
+        KXC.toast(levelLabel(currentLevel) + ' 模板已保存');
       } catch (e) {
         if (e.message !== 'unauthorized') KXC.toast('保存失败: ' + e.message);
       }

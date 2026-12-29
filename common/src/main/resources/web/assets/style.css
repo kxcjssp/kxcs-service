@@ -259,3 +259,8 @@ details.add summary { cursor: pointer; font-weight: 600; }
 .audit-time { color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
 .audit-actor { color: var(--muted); }
 .audit-text { min-width: 0; word-break: break-word; }
+.cmd-info { align-items: flex-start; flex-direction: column; gap: 2px; }
+.cmd-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cmd-desc { color: var(--muted); font-size: 11px; line-height: 1.4; font-weight: 400; }
+.cmd-row { align-items: flex-start; }
+.cmd-rule { margin-top: 1px; }
