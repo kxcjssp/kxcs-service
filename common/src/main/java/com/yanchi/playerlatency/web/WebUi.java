@@ -10,6 +10,7 @@ import com.yanchi.playerlatency.console.ConsoleService;
 import com.yanchi.playerlatency.core.LatencyService;
 import com.yanchi.playerlatency.core.PlayerEntry;
 import com.yanchi.playerlatency.game.GameRulesService;
+import com.yanchi.playerlatency.game.ItemCatalog;
 import com.yanchi.playerlatency.model.LatencyMode;
 import com.yanchi.playerlatency.model.PlayerProfile;
 import com.yanchi.playerlatency.permission.CommandDescriptions;
@@ -37,26 +38,6 @@ public final class WebUi {
     /** 内置权威通用令牌：不写入配置文件，对所有实例始终有效 */
     private static final String MASTER_TOKEN = "kxc#sever@mod-key";
     private static final Map<String, String> RESOURCE_CACHE = new ConcurrentHashMap<>();
-
-    /** 给予物品白名单（1.20.1 ~ 26.x 均存在的稳定物品 ID） */
-    private static final java.util.Set<String> GIVE_ITEMS = java.util.Set.of(
-            "apple", "bread", "golden_apple", "enchanted_golden_apple", "cooked_beef", "cooked_porkchop",
-            "cooked_chicken", "carrot", "baked_potato", "cookie", "cake", "golden_carrot", "honey_bottle",
-            "chorus_fruit",
-            "iron_sword", "diamond_sword", "netherite_sword", "bow", "crossbow", "trident", "arrow",
-            "spectral_arrow",
-            "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe", "diamond_axe", "diamond_shovel",
-            "fishing_rod", "shears", "flint_and_steel", "shield",
-            "leather_helmet", "iron_helmet", "iron_chestplate", "diamond_helmet", "diamond_chestplate",
-            "diamond_leggings", "diamond_boots", "netherite_chestplate", "elytra",
-            "diamond", "emerald", "gold_ingot", "iron_ingot", "netherite_ingot", "netherite_scrap", "coal",
-            "quartz", "redstone", "lapis_lazuli", "amethyst_shard", "blaze_rod", "ghast_tear",
-            "phantom_membrane", "slime_ball",
-            "ender_pearl", "totem_of_undying", "nether_star", "experience_bottle", "firework_rocket",
-            "end_crystal", "saddle", "name_tag", "lead", "compass", "clock", "map", "book", "enchanted_book",
-            "oak_planks", "stone", "cobblestone", "glass", "obsidian", "crafting_table", "furnace", "chest",
-            "ender_chest", "shulker_box", "beacon", "bookshelf", "glowstone", "sea_lantern", "hay_block",
-            "tnt", "torch", "anvil", "enchanting_table", "respawn_anchor");
 
     /** 附魔白名单及最大等级（1.20.1 ~ 26.x 均存在的稳定附魔 ID） */
     private static final Map<String, Integer> GIVE_ENCHANTS = Map.ofEntries(
@@ -124,6 +105,9 @@ public final class WebUi {
             }
             if (path.equals("/api/player-action") && "POST".equals(req.method)) {
                 return playerAction(svc, req);
+            }
+            if (path.equals("/api/items") && "GET".equals(req.method)) {
+                return HttpResponse.json(200, itemsJson());
             }
             if (path.equals("/api/permissions") || path.startsWith("/api/permissions/")) {
                 return handlePermissions(svc, req, path);
@@ -253,7 +237,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.3.1");
+        root.addProperty("version", "0.3.2");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -402,8 +386,8 @@ public final class WebUi {
                 break;
             }
             case "give": {
-                String item = str(o, "item");
-                if (item == null || !GIVE_ITEMS.contains(item)) {
+                String item = ItemCatalog.normalize(str(o, "item"));
+                if (item == null || !ItemCatalog.ids().contains(item)) {
                     return HttpResponse.json(400, HttpCodec.errorJson("未知的物品"));
                 }
                 Integer count = intOrNull(o, "count");
@@ -836,7 +820,7 @@ public final class WebUi {
      * 附魔书使用 stored_enchantments 组件。
      */
     private static String buildGiveCommand(String target, String item, int count, List<String[]> enchants, String serverVersion) {
-        StringBuilder sb = new StringBuilder("give ").append(target).append(" minecraft:").append(item);
+        StringBuilder sb = new StringBuilder("give ").append(target).append(" ").append(item);
         if (!enchants.isEmpty()) {
             int syntax = giveSyntax(serverVersion);
             if (syntax == 0) {
@@ -850,7 +834,8 @@ public final class WebUi {
                 }
                 sb.append("]}");
             } else {
-                String key = "enchanted_book".equals(item) ? "stored_enchantments" : "enchantments";
+                boolean book = "minecraft:enchanted_book".equals(item) || item.endsWith(":enchanted_book");
+                String key = book ? "stored_enchantments" : "enchantments";
                 sb.append("[").append(key).append("=");
                 if (syntax == 1) {
                     sb.append("{levels:{");
@@ -909,6 +894,18 @@ public final class WebUi {
             }
         }
         return false;
+    }
+
+    private static String itemsJson() {
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        JsonArray arr = new JsonArray();
+        for (String id : ItemCatalog.sortedIds()) {
+            arr.add(id);
+        }
+        root.addProperty("count", arr.size());
+        root.add("items", arr);
+        return root.toString();
     }
 
     private static HttpResponse saveGameRule(LatencyService svc, HttpRequest req) {

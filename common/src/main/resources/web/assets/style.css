@@ -172,6 +172,8 @@ details.add summary { cursor: pointer; font-weight: 600; }
 .action-card-title { font-size: 14px; font-weight: 650; }
 .action-card-desc { color: var(--muted); font-size: 12px; margin-top: -6px; }
 .action-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.give-fields { grid-template-columns: minmax(150px, 1fr) minmax(220px, 1.8fr) minmax(100px, 0.5fr); }
+@media (max-width: 640px) { .give-fields { grid-template-columns: 1fr; } }
 .action-card .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
 .action-card .btn-row button { flex: 1 1 100px; }
 .action-card.wide { grid-column: 1 / -1; }

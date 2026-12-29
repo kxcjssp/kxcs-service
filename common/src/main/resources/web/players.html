@@ -160,114 +160,16 @@
 
       <div class="action-card wide">
         <div class="action-card-title">给予物品</div>
-        <div class="action-card-desc">选择物品、数量与附魔（附魔可留空，点击“添加附魔”可手动扩充栏位，最多 10 项），附魔书会自动写入附魔书词条。</div>
-        <div class="action-fields">
+        <div class="action-card-desc">支持服务端全部已注册物品（包含模组物品），可输入 ID 或中文名筛选；附魔可留空，点击“添加附魔”可手动扩充栏位（最多 10 项），附魔书会自动写入附魔书词条。</div>
+        <div class="action-fields give-fields">
           <label class="field">
-            <span class="label">物品</span>
+            <span class="label" id="itemSearchLabel">筛选物品</span>
+            <input id="itemSearch" type="text" placeholder="输入 ID 或中文名，如 sword / 钻石" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="label" id="itemSelectLabel">物品（加载中…）</span>
             <select id="itemSelect">
-              <optgroup label="食物与药水">
-                <option value="bread">面包</option>
-                <option value="apple">苹果</option>
-                <option value="golden_apple">金苹果</option>
-                <option value="enchanted_golden_apple">附魔金苹果</option>
-                <option value="cooked_beef">牛排</option>
-                <option value="cooked_porkchop">熟猪排</option>
-                <option value="cooked_chicken">烤鸡</option>
-                <option value="carrot">胡萝卜</option>
-                <option value="baked_potato">烤马铃薯</option>
-                <option value="cookie">曲奇</option>
-                <option value="cake">蛋糕</option>
-                <option value="golden_carrot">金胡萝卜</option>
-                <option value="honey_bottle">蜂蜜瓶</option>
-                <option value="chorus_fruit">紫颂果</option>
-              </optgroup>
-              <optgroup label="武器与弹药">
-                <option value="iron_sword">铁剑</option>
-                <option value="diamond_sword">钻石剑</option>
-                <option value="netherite_sword">下界合金剑</option>
-                <option value="bow">弓</option>
-                <option value="crossbow">弩</option>
-                <option value="trident">三叉戟</option>
-                <option value="arrow">箭</option>
-                <option value="spectral_arrow">光灵箭</option>
-              </optgroup>
-              <optgroup label="工具与装备">
-                <option value="iron_pickaxe">铁镐</option>
-                <option value="diamond_pickaxe">钻石镐</option>
-                <option value="netherite_pickaxe">下界合金镐</option>
-                <option value="diamond_axe">钻石斧</option>
-                <option value="diamond_shovel">钻石锹</option>
-                <option value="fishing_rod">钓鱼竿</option>
-                <option value="shears">剪刀</option>
-                <option value="flint_and_steel">打火石</option>
-                <option value="shield">盾牌</option>
-              </optgroup>
-              <optgroup label="盔甲与鞘翅">
-                <option value="leather_helmet">皮革帽子</option>
-                <option value="iron_helmet">铁头盔</option>
-                <option value="iron_chestplate">铁胸甲</option>
-                <option value="diamond_helmet">钻石头盔</option>
-                <option value="diamond_chestplate">钻石胸甲</option>
-                <option value="diamond_leggings">钻石护腿</option>
-                <option value="diamond_boots">钻石靴子</option>
-                <option value="netherite_chestplate">下界合金胸甲</option>
-                <option value="elytra">鞘翅</option>
-              </optgroup>
-              <optgroup label="材料与战利品">
-                <option value="diamond">钻石</option>
-                <option value="emerald">绿宝石</option>
-                <option value="gold_ingot">金锭</option>
-                <option value="iron_ingot">铁锭</option>
-                <option value="netherite_ingot">下界合金锭</option>
-                <option value="netherite_scrap">下界合金碎片</option>
-                <option value="coal">煤炭</option>
-                <option value="quartz">下界石英</option>
-                <option value="redstone">红石粉</option>
-                <option value="lapis_lazuli">青金石</option>
-                <option value="amethyst_shard">紫水晶碎片</option>
-                <option value="blaze_rod">烈焰棒</option>
-                <option value="ghast_tear">恶魂之泪</option>
-                <option value="phantom_membrane">幻翼膜</option>
-                <option value="slime_ball">粘液球</option>
-              </optgroup>
-              <optgroup label="道具与杂物">
-                <option value="ender_pearl">末影珍珠</option>
-                <option value="totem_of_undying">不死图腾</option>
-                <option value="nether_star">下界之星</option>
-                <option value="experience_bottle">附魔之瓶</option>
-                <option value="firework_rocket">烟花火箭</option>
-                <option value="end_crystal">末地水晶</option>
-                <option value="saddle">鞍</option>
-                <option value="name_tag">命名牌</option>
-                <option value="lead">拴绳</option>
-                <option value="compass">指南针</option>
-                <option value="clock">时钟</option>
-                <option value="map">地图</option>
-                <option value="book">书</option>
-                <option value="enchanted_book">附魔书</option>
-              </optgroup>
-              <optgroup label="建筑与功能方块">
-                <option value="oak_planks">橡木木板</option>
-                <option value="stone">石头</option>
-                <option value="cobblestone">圆石</option>
-                <option value="glass">玻璃</option>
-                <option value="obsidian">黑曜石</option>
-                <option value="crafting_table">工作台</option>
-                <option value="furnace">熔炉</option>
-                <option value="chest">箱子</option>
-                <option value="ender_chest">末影箱</option>
-                <option value="shulker_box">潜影盒</option>
-                <option value="beacon">信标</option>
-                <option value="bookshelf">书架</option>
-                <option value="glowstone">荧石</option>
-                <option value="sea_lantern">海晶灯</option>
-                <option value="hay_block">干草块</option>
-                <option value="tnt">TNT</option>
-                <option value="torch">火把</option>
-                <option value="anvil">铁砧</option>
-                <option value="enchanting_table">附魔台</option>
-                <option value="respawn_anchor">重生锚</option>
-              </optgroup>
+              <option value="">正在加载物品列表…</option>
             </select>
           </label>
           <label class="field">
@@ -331,6 +233,108 @@
     clear_effects: '清除状态效果', teleport: '传送玩家', xp: '设置经验等级',
     give: '给予物品', kick: '踢出玩家'
   };
+
+  var ITEM_NAMES = {
+    bread: '面包', apple: '苹果', golden_apple: '金苹果', enchanted_golden_apple: '附魔金苹果',
+    cooked_beef: '牛排', cooked_porkchop: '熟猪排', cooked_chicken: '烤鸡', carrot: '胡萝卜',
+    baked_potato: '烤马铃薯', cookie: '曲奇', cake: '蛋糕', golden_carrot: '金胡萝卜',
+    honey_bottle: '蜂蜜瓶', chorus_fruit: '紫颂果',
+    iron_sword: '铁剑', diamond_sword: '钻石剑', netherite_sword: '下界合金剑', bow: '弓',
+    crossbow: '弩', trident: '三叉戟', arrow: '箭', spectral_arrow: '光灵箭',
+    iron_pickaxe: '铁镐', diamond_pickaxe: '钻石镐', netherite_pickaxe: '下界合金镐',
+    diamond_axe: '钻石斧', diamond_shovel: '钻石锹', fishing_rod: '钓鱼竿', shears: '剪刀',
+    flint_and_steel: '打火石', shield: '盾牌',
+    leather_helmet: '皮革帽子', iron_helmet: '铁头盔', iron_chestplate: '铁胸甲',
+    diamond_helmet: '钻石头盔', diamond_chestplate: '钻石胸甲', diamond_leggings: '钻石护腿',
+    diamond_boots: '钻石靴子', netherite_chestplate: '下界合金胸甲', elytra: '鞘翅',
+    diamond: '钻石', emerald: '绿宝石', gold_ingot: '金锭', iron_ingot: '铁锭',
+    netherite_ingot: '下界合金锭', netherite_scrap: '下界合金碎片', coal: '煤炭',
+    quartz: '下界石英', redstone: '红石粉', lapis_lazuli: '青金石', amethyst_shard: '紫水晶碎片',
+    blaze_rod: '烈焰棒', ghast_tear: '恶魂之泪', phantom_membrane: '幻翼膜', slime_ball: '粘液球',
+    ender_pearl: '末影珍珠', totem_of_undying: '不死图腾', nether_star: '下界之星',
+    experience_bottle: '附魔之瓶', firework_rocket: '烟花火箭', end_crystal: '末地水晶',
+    saddle: '鞍', name_tag: '命名牌', lead: '拴绳', compass: '指南针', clock: '时钟',
+    map: '地图', book: '书', enchanted_book: '附魔书',
+    oak_planks: '橡木木板', stone: '石头', cobblestone: '圆石', glass: '玻璃', obsidian: '黑曜石',
+    crafting_table: '工作台', furnace: '熔炉', chest: '箱子', ender_chest: '末影箱',
+    shulker_box: '潜影盒', beacon: '信标', bookshelf: '书架', glowstone: '荧石',
+    sea_lantern: '海晶灯', hay_block: '干草块', tnt: 'TNT', torch: '火把', anvil: '铁砧',
+    enchanting_table: '附魔台', respawn_anchor: '重生锚'
+  };
+  var allItems = [];
+  var itemsLoaded = false;
+
+  function itemDisplayName(id) {
+    var shortId = id.indexOf('minecraft:') === 0 ? id.slice(10) : id;
+    return ITEM_NAMES[shortId] || ITEM_NAMES[id] || '';
+  }
+
+  function renderItemOptions(query) {
+    var sel = $('#itemSelect');
+    var prev = sel.value;
+    var q = String(query || '').trim().toLowerCase();
+    sel.innerHTML = '';
+    var groups = {};
+    var order = [];
+    var shown = 0;
+    allItems.forEach(function (id) {
+      var name = itemDisplayName(id);
+      if (q && id.toLowerCase().indexOf(q) < 0 && (!name || name.toLowerCase().indexOf(q) < 0)) return;
+      var idx = id.indexOf(':');
+      var ns = idx > 0 ? id.slice(0, idx) : 'minecraft';
+      var g = groups[ns];
+      if (!g) {
+        g = document.createElement('optgroup');
+        g.label = ns === 'minecraft' ? '原版物品 (minecraft)' : ('模组物品 (' + ns + ')');
+        groups[ns] = g;
+        order.push(ns);
+      }
+      var o = document.createElement('option');
+      o.value = id;
+      o.textContent = name ? (name + ' (' + id + ')') : id;
+      g.appendChild(o);
+      shown++;
+    });
+    order.sort(function (a, b) {
+      if (a === 'minecraft') return -1;
+      if (b === 'minecraft') return 1;
+      return a < b ? -1 : (a > b ? 1 : 0);
+    });
+    order.forEach(function (ns) { sel.appendChild(groups[ns]); });
+    if (!shown) {
+      var empty = document.createElement('option');
+      empty.value = '';
+      empty.textContent = q ? '没有匹配的物品' : '物品列表为空';
+      sel.appendChild(empty);
+    } else if (prev && Array.prototype.some.call(sel.options, function (o) { return o.value === prev; })) {
+      sel.value = prev;
+    } else if (!q && allItems.indexOf('minecraft:bread') >= 0) {
+      sel.value = 'minecraft:bread';
+    }
+    $('#itemSelectLabel').textContent = q
+      ? ('物品（匹配 ' + shown + ' / 共 ' + allItems.length + ' 种）')
+      : ('物品（共 ' + allItems.length + ' 种）');
+  }
+
+  async function loadItems() {
+    if (itemsLoaded) {
+      renderItemOptions($('#itemSearch').value);
+      return;
+    }
+    try {
+      var data = await KXC.api('/api/items');
+      allItems = (data && data.items) || [];
+      itemsLoaded = true;
+      $('#itemSearchLabel').textContent = '筛选物品（共 ' + allItems.length + ' 种）';
+      renderItemOptions($('#itemSearch').value);
+    } catch (e) {
+      $('#itemSearchLabel').textContent = '筛选物品（加载失败）';
+      allItems = ['minecraft:bread', 'minecraft:apple', 'minecraft:diamond_sword', 'minecraft:diamond'];
+      itemsLoaded = true;
+      renderItemOptions('');
+      if (e.message !== 'unauthorized') KXC.toast('物品列表加载失败：' + e.message);
+    }
+  }
 
   function showResult(text) {
     $('#actionResult').textContent = text;
@@ -595,6 +599,9 @@
     return out;
   }
 
+  $('#itemSearch').addEventListener('input', function () {
+    renderItemOptions(this.value);
+  });
   $('#countSelect').addEventListener('blur', function () {
     var raw = Math.floor(Number($('#countSelect').value));
     if (!raw || raw < 1) raw = 1;
@@ -608,9 +615,15 @@
       KXC.toast('数量不合法（1 ~ 9999）');
       return;
     }
+    var itemId = $('#itemSelect').value;
+    if (!itemId) {
+      showResult('请先选择要给予的物品（可通过上方筛选框查找）。');
+      KXC.toast('请选择物品');
+      return;
+    }
     var enchants = collectEnchants();
     if (!enchants) return;
-    runAction({ action: 'give', args: { item: $('#itemSelect').value, count: raw, enchants: enchants } }, '给予物品');
+    runAction({ action: 'give', args: { item: itemId, count: raw, enchants: enchants } }, '给予物品');
   });
   $('#kickBtn').addEventListener('click', function () {
     runAction({ action: 'kick', args: { reason: $('#kickReasonSelect').value } }, '踢出玩家');
@@ -625,6 +638,7 @@
   KXC.boot(function (state) {
     pageState = state;
     populatePlayers();
+    loadItems();
     showResult('已连接，选择玩家后执行操作。');
   });
 })();
