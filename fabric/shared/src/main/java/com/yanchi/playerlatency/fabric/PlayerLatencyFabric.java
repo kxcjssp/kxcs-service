@@ -19,6 +19,12 @@ public class PlayerLatencyFabric implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTING.register(server ->
                 LatencyService.start(new FabricPlatform(server, FabricLoader.getInstance().getConfigDir(), LOGGER)));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> LatencyService.stop());
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            LatencyService svc = LatencyService.peek();
+            if (svc != null) {
+                svc.onServerStarted();
+            }
+        });
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             LatencyService svc = LatencyService.peek();

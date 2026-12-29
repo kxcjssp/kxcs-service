@@ -2,6 +2,7 @@ package com.yanchi.playerlatency.core;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -47,5 +48,19 @@ public interface Platform {
         CompletableFuture<Boolean> f = new CompletableFuture<>();
         f.completeExceptionally(new UnsupportedOperationException("当前平台不支持服务端命令执行"));
         return f;
+    }
+
+    /** 服务端 Brigadier 命令派发器句柄，供按命令权限管理扫描与包装命令树 */
+    default Object commandDispatcherHandle() {
+        return null;
+    }
+
+    /** 从命令来源中提取玩家 UUID；控制台、命令方块等非玩家来源返回 null */
+    default UUID permissionPlayerUuid(Object commandSource) {
+        return null;
+    }
+
+    /** 给指定在线玩家重新发送命令树，使权限变化后 Tab 补全立即刷新 */
+    default void resendCommands(UUID uuid) {
     }
 }

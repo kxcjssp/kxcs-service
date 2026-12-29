@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.EnumSet;
+import java.util.UUID;
 
 public final class FabricPlatform implements Platform {
     private final MinecraftServer server;
@@ -90,6 +91,65 @@ public final class FabricPlatform implements Platform {
             future.completeExceptionally(t);
         }
         return future;
+    }
+
+    @Override
+    public Object commandDispatcherHandle() {
+        try {
+            Object cmds = server.getCommands();
+            if (cmds == null) {
+                return null;
+            }
+            Object d = invoke(cmds, "getDispatcher", "m_230956_");
+            if (d != null) {
+                return d;
+            }
+            for (java.lang.reflect.Method m : cmds.getClass().getMethods()) {
+                if (m.getParameterCount() == 0 && m.getName().toLowerCase().contains("dispatcher")) {
+                    try {
+                        m.setAccessible(true);
+                        Object r = m.invoke(cmds);
+                        if (r != null) {
+                            return r;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            for (java.lang.reflect.Field f : cmds.getClass().getDeclaredFields()) {
+                if (f.getType().getName().endsWith("CommandDispatcher")) {
+                    f.setAccessible(true);
+                    return f.get(cmds);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    @Override
+    public UUID permissionPlayerUuid(Object commandSource) {
+        try {
+            if (commandSource instanceof net.minecraft.commands.CommandSourceStack cs) {
+                Object entity = cs.getEntity();
+                if (entity instanceof net.minecraft.server.level.ServerPlayer sp) {
+                    return sp.getUUID();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    @Override
+    public void resendCommands(UUID uuid) {
+        try {
+            var player = server.getPlayerList().getPlayer(uuid);
+            if (player != null) {
+                server.getCommands().sendCommands(player);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private static Object invoke(Object target, String... names) {

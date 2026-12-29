@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>权限管理 · KXC's service 控制台</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>KXC's service 控制台</h1>
+      <p class="sub" id="serverInfo">与游戏共用端口 · 正在读取状态…</p>
+    </div>
+    <div class="top-actions">
+      <button id="refreshBtn" hidden>刷新</button>
+      <button id="reloadBtn" hidden>重载配置</button>
+      <button id="logoutBtn" hidden>更换令牌</button>
+    </div>
+  </header>
+  <nav class="pages">
+    <a href="/">状态</a>
+    <a href="/latency">延迟管理</a>
+    <a href="/players">玩家操作</a>
+    <a href="/permissions" class="active">权限管理</a>
+    <a href="/game">游戏配置</a>
+    <a href="/console">服务端终端</a>
+  </nav>
+  <section id="authPanel" class="card">
+    <h2>输入访问令牌</h2>
+    <p>令牌在服务器启动日志里打印，也可在 config/player-latency.json 的 webToken 查看。</p>
+    <div class="auth-row">
+      <input id="tokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="webToken">
+      <button id="connectBtn" class="primary">连接</button>
+    </div>
+    <div class="msg" id="authMsg"></div>
+  </section>
+  <main id="app" hidden>
+    <section class="card perm-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">权限管理 <span class="hot-badge">按命令精确控制</span></div>
+          <div class="panel-desc">玩家按 0~4 权限等级套用对应命令模板；可单独为玩家写命令覆盖。控制台、命令方块与函数执行不受影响。</div>
+        </div>
+        <div class="btn-row">
+          <button id="permReloadBtn" type="button">重载权限配置</button>
+          <button id="permRefreshBtn" type="button">刷新命令列表</button>
+        </div>
+      </div>
+      <div class="perm-status">
+        <label class="switch"><input type="checkbox" id="permEnabled"><span>启用按命令权限接管</span></label>
+        <span class="badge" id="permEnableBadge">未启用</span>
+        <span class="perm-summary" id="permSummary">正在读取…</span>
+      </div>
+      <div class="perm-hint" id="permHint"></div>
+    </section>
+
+    <section class="card perm-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">权限等级模板</div>
+          <div class="panel-desc">选择权限等级后，为每条命令设置“允许 / 禁止 / 默认”。<b>跟随原版</b>模式下未设置的命令走原版判定；<b>严格白名单</b>模式下未设置的命令默认禁止。</div>
+        </div>
+      </div>
+      <div class="level-tabs" id="levelTabs"></div>
+      <div class="level-toolbar">
+        <label class="field level-mode-field">
+          <span class="label">等级模式</span>
+          <select id="levelMode">
+            <option value="inherit">跟随原版（未设置命令回退原版判定）</option>
+            <option value="strict">严格白名单（未设置命令默认禁止）</option>
+          </select>
+        </label>
+        <label class="field level-search-field">
+          <span class="label">搜索命令</span>
+          <input id="cmdSearch" type="text" placeholder="例如 give 或 effect.clear" autocomplete="off">
+        </label>
+        <div class="btn-row bulk-row">
+          <button type="button" id="bulkAllow">可见命令允许</button>
+          <button type="button" id="bulkDeny">可见命令禁止</button>
+          <button type="button" id="bulkInherit">可见命令恢复默认</button>
+        </div>
+      </div>
+      <div class="cmd-summary" id="cmdSummary"></div>
+      <div class="cmd-list" id="cmdList"></div>
+      <div class="perm-save-row">
+        <span class="perm-dirty" id="levelDirty"></span>
+        <button id="saveLevelBtn" class="primary">保存此等级模板</button>
+      </div>
+    </section>
+
+    <section class="card perm-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">玩家权限分配</div>
+          <div class="panel-desc">选择在线玩家或已有记录的玩家，设置其权限等级（0~4）；下方可选的单独覆盖优先于所属等级模板。</div>
+        </div>
+      </div>
+      <div class="target-row perm-player-row">
+        <label class="field">
+          <span class="label">玩家</span>
+          <select id="playerSelect"></select>
+        </label>
+        <label class="field perm-level-field">
+          <span class="label">权限等级</span>
+          <select id="playerLevel">
+            <option value="0">0 级</option>
+            <option value="1">1 级</option>
+            <option value="2">2 级</option>
+            <option value="3">3 级</option>
+            <option value="4">4 级</option>
+          </select>
+        </label>
+        <span class="badge" id="playerStateBadge">-</span>
+        <button id="removePlayerBtn" class="danger" type="button">移除记录</button>
+      </div>
+      <div class="perm-sub-title">玩家单独命令覆盖 <span class="perm-sub-note">未设置则跟随所属等级模板</span></div>
+      <div class="level-toolbar">
+        <label class="field level-search-field">
+          <span class="label">搜索命令</span>
+          <input id="playerCmdSearch" type="text" placeholder="筛选命令路径" autocomplete="off">
+        </label>
+        <div class="btn-row bulk-row">
+          <button type="button" id="pBulkAllow">可见命令允许</button>
+          <button type="button" id="pBulkDeny">可见命令禁止</button>
+          <button type="button" id="pBulkInherit">可见命令恢复默认</button>
+        </div>
+      </div>
+      <div class="cmd-list" id="playerCmdList"></div>
+      <div class="perm-save-row">
+        <span class="perm-dirty" id="playerDirty"></span>
+        <button id="savePlayerBtn" class="primary">保存玩家设置</button>
+      </div>
+      <div class="msg" id="playerMsg"></div>
+    </section>
+
+    <section class="card perm-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">最近权限操作记录</div>
+          <div class="panel-desc">显示最近 80 条权限配置变更，便于审计与恢复。</div>
+        </div>
+      </div>
+      <div class="audit-list" id="auditList"></div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = KXC.$;
+  var el = KXC.el;
+
+  var permData = null;
+  var commands = [];
+  var currentLevel = 0;
+  var levelDraft = {};
+  var levelDirty = false;
+  var selectedUuid = '';
+  var playerDraft = {};
+  var playerDirty = false;
+  var levelVisiblePaths = [];
+  var playerVisiblePaths = [];
+
+  var MODE_LABEL = { inherit: '跟随原版', strict: '严格白名单' };
+  var RULE_LABEL = { inherit: '默认', allow: '允许', deny: '禁止' };
+
+  function initLevelDraft(level) {
+    currentLevel = level;
+    levelDraft = {};
+    var tpl = (permData.levels && permData.levels[String(level)]) || { mode: 'inherit', rules: {} };
+    Object.keys(tpl.rules || {}).forEach(function (k) { levelDraft[k] = tpl.rules[k]; });
+    levelDirty = false;
+  }
+
+  function initPlayerDraft() {
+    playerDraft = {};
+    playerDirty = false;
+    var p = findPlayer(selectedUuid);
+    if (p && p.overrides) {
+      Object.keys(p.overrides).forEach(function (k) { playerDraft[k] = p.overrides[k]; });
+    }
+  }
+
+  function findPlayer(uuid) {
+    if (!permData || !permData.players) return null;
+    for (var i = 0; i < permData.players.length; i++) {
+      if (permData.players[i].uuid === uuid) return permData.players[i];
+    }
+    return null;
+  }
+
+  function nodeMatches(node, q) {
+    if (!q) return true;
+    if ((node.path || '').toLowerCase().indexOf(q) >= 0) return true;
+    for (var i = 0; i < (node.children || []).length; i++) {
+      if (nodeMatches(node.children[i], q)) return true;
+    }
+    return false;
+  }
+
+  function collectVisible(node, q, out) {
+    if (!nodeMatches(node, q)) return;
+    out.push(node.path);
+    (node.children || []).forEach(function (c) { collectVisible(c, q, out); });
+  }
+
+  function renderCommandTree(container, draft, searchValue, visibleOut, onDirty) {
+    container.innerHTML = '';
+    visibleOut.length = 0;
+    var q = (searchValue || '').trim().toLowerCase();
+    if (!commands.length) {
+      container.appendChild(el('div', 'empty', '尚未扫描到服务端命令，请点击上方“刷新命令列表”。'));
+      return;
+    }
+    function renderNode(node, depth, parentMatched) {
+      if (!parentMatched && q && !nodeMatches(node, q)) return;
+      visibleOut.push(node.path);
+      var row = el('div', 'cmd-row' + (depth > 0 ? ' child' : ''));
+      var info = el('div', 'cmd-info');
+      info.appendChild(el('span', 'cmd-name', node.name));
+      if (depth > 0) info.appendChild(el('span', 'cmd-path', node.path));
+      row.appendChild(info);
+      var sel = document.createElement('select');
+      sel.className = 'cmd-rule';
+      [['inherit', '默认'], ['allow', '允许'], ['deny', '禁止']].forEach(function (o) {
+        var op = document.createElement('option');
+        op.value = o[0];
+        op.textContent = o[1];
+        sel.appendChild(op);
+      });
+      sel.value = draft[node.path] || 'inherit';
+      sel.title = RULE_LABEL[sel.value] || sel.value;
+      sel.addEventListener('change', function () {
+        if (sel.value === 'inherit') delete draft[node.path];
+        else draft[node.path] = sel.value;
+        sel.title = RULE_LABEL[sel.value] || sel.value;
+        if (onDirty) onDirty();
+      });
+      row.appendChild(sel);
+      container.appendChild(row);
+      var selfMatched = q && (node.path || '').toLowerCase().indexOf(q) >= 0;
+      (node.children || []).forEach(function (c) {
+        renderNode(c, depth + 1, parentMatched || selfMatched);
+      });
+    }
+    commands.forEach(function (c) { renderNode(c, 0, false); });
+  }
+
+  function renderLevelTabs() {
+    var tabs = $('#levelTabs');
+    tabs.innerHTML = '';
+    for (var i = 0; i <= 4; i++) {
+      (function (lv) {
+        var tpl = (permData.levels && permData.levels[String(lv)]) || { mode: 'inherit', rules: {} };
+        var rules = Object.keys(tpl.rules || {}).length;
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'level-tab' + (lv === currentLevel ? ' active' : '');
+        b.textContent = '等级 ' + lv + ' · ' + (MODE_LABEL[tpl.mode] || tpl.mode) + (rules ? ' (' + rules + ')' : '');
+        b.addEventListener('click', function () {
+          if (levelDirty && lv !== currentLevel && !window.confirm('当前等级有未保存修改，切换将丢弃这些修改，继续吗？')) return;
+          initLevelDraft(lv);
+          renderAll();
+        });
+        tabs.appendChild(b);
+      })(i);
+    }
+  }
+
+  function renderLevelEditor() {
+    var tpl = (permData.levels && permData.levels[String(currentLevel)]) || { mode: 'inherit', rules: {} };
+    $('#levelMode').value = tpl.mode || 'inherit';
+    renderCommandTree($('#cmdList'), levelDraft, $('#cmdSearch').value, levelVisiblePaths, function () {
+      levelDirty = true;
+      updateDirtyLabels();
+    });
+    var allow = 0, deny = 0, rest = 0;
+    commands.forEach(function (c) { countNode(c); });
+    function countNode(node) {
+      var r = levelDraft[node.path];
+      if (r === 'allow') allow++; else if (r === 'deny') deny++; else rest++;
+      (node.children || []).forEach(countNode);
+    }
+    $('#cmdSummary').textContent = '等级 ' + currentLevel + '：共 ' + commands.length + ' 个顶层命令 · 允许 ' + allow + ' 项 · 禁止 ' + deny + ' 项 · 默认 ' + rest + ' 项';
+    updateDirtyLabels();
+  }
+
+  function renderPlayerSelect() {
+    var sel = $('#playerSelect');
+    var prev = selectedUuid;
+    sel.innerHTML = '';
+    var players = (permData.players || []);
+    if (!players.length) {
+      var emptyOpt = document.createElement('option');
+      emptyOpt.value = '';
+      emptyOpt.textContent = '暂无在线玩家或权限记录';
+      sel.appendChild(emptyOpt);
+      selectedUuid = '';
+      return;
+    }
+    var found = false;
+    players.forEach(function (p) {
+      var op = document.createElement('option');
+      op.value = p.uuid;
+      op.textContent = (p.name || '(未命名)') + ' · ' + (p.online ? '在线' : '离线') + ' · 等级 ' + p.level + (p.configured ? '' : '（未单独配置）');
+      sel.appendChild(op);
+      if (p.uuid === prev) found = true;
+    });
+    if (!found) {
+      selectedUuid = players[0].uuid;
+    } else {
+      selectedUuid = prev;
+    }
+    sel.value = selectedUuid;
+  }
+
+  function renderPlayerEditor() {
+    var p = findPlayer(selectedUuid);
+    if (!p) {
+      $('#playerLevel').value = '0';
+      $('#playerStateBadge').textContent = '无';
+      $('#playerStateBadge').className = 'badge off';
+      renderCommandTree($('#playerCmdList'), playerDraft, $('#playerCmdSearch').value, playerVisiblePaths, function () {
+        playerDirty = true;
+        updateDirtyLabels();
+      });
+      updateDirtyLabels();
+      return;
+    }
+    $('#playerLevel').value = String(p.level || 0);
+    $('#playerStateBadge').textContent = p.online ? '在线' : '离线';
+    $('#playerStateBadge').className = 'badge ' + (p.online ? 'on' : 'off');
+    renderCommandTree($('#playerCmdList'), playerDraft, $('#playerCmdSearch').value, playerVisiblePaths, function () {
+      playerDirty = true;
+      updateDirtyLabels();
+    });
+    updateDirtyLabels();
+  }
+
+  function updateDirtyLabels() {
+    $('#levelDirty').textContent = levelDirty ? '等级模板有未保存修改' : '';
+    $('#playerDirty').textContent = playerDirty ? '玩家设置中有未保存修改' : '';
+  }
+
+  function renderAudit() {
+    var box = $('#auditList');
+    box.innerHTML = '';
+    var list = permData.audit || [];
+    if (!list.length) {
+      box.appendChild(el('div', 'empty', '暂无权限变更记录。'));
+      return;
+    }
+    list.forEach(function (a) {
+      var row = el('div', 'audit-row');
+      row.appendChild(el('span', 'audit-time', a.time || ''));
+      row.appendChild(el('span', 'audit-actor', a.actor || ''));
+      var text = el('span', 'audit-text', (a.action || '') + ' → ' + (a.target || '-') + (a.detail ? ' : ' + a.detail : ''));
+      row.appendChild(text);
+      box.appendChild(row);
+    });
+  }
+
+  function renderAll() {
+    if (!permData) return;
+    $('#permEnabled').checked = !!permData.enabled;
+    var badge = $('#permEnableBadge');
+    badge.textContent = permData.enabled ? '已接管' : '未启用';
+    badge.className = 'badge ' + (permData.enabled ? 'on' : 'off');
+    $('#permSummary').textContent = '已扫描命令/子命令 ' + (permData.commandCount || 0) + ' 条';
+    $('#permHint').textContent = permData.enabled
+      ? '已启用：玩家发起命令时按“所属等级模板 + 玩家单独覆盖”精确放行或拦截；修改后会立即刷新在线玩家命令树。'
+      : '当前未启用：以下配置会保存，但不会影响原版权限；勾选上方开关后生效。';
+
+    renderLevelTabs();
+    renderLevelEditor();
+    renderPlayerSelect();
+    renderPlayerEditor();
+    renderAudit();
+
+    if (!selectedUuid) {
+      $('#playerCmdSearch').disabled = false;
+    } else {
+      $('#playerCmdSearch').disabled = false;
+    }
+  }
+
+  function applyPermData(data) {
+    permData = data;
+    if (!permData.levels) permData.levels = {};
+    for (var i = 0; i <= 4; i++) {
+      if (!permData.levels[String(i)]) permData.levels[String(i)] = { mode: 'inherit', rules: {} };
+    }
+  }
+
+  async function loadCommands() {
+    var data = await KXC.api('/api/permissions/commands');
+    commands = data.commands || [];
+    $('#permSummary').textContent = '已扫描命令/子命令 ' + (data.count || 0) + ' 条';
+  }
+
+  async function loadAll() {
+    var data = await KXC.api('/api/permissions');
+    applyPermData(data);
+    if (!Object.keys(levelDraft).length && !levelDirty) {
+      initLevelDraft(currentLevel);
+    }
+    await loadCommands();
+    initLevelDraft(currentLevel);
+    renderPlayerSelect();
+    initPlayerDraft();
+    renderAll();
+  }
+
+  async function post(body) {
+    var data = await KXC.api('/api/permissions', { method: 'POST', body: JSON.stringify(body) });
+    applyPermData(data);
+  }
+
+  function bindEvents() {
+    $('#permEnabled').addEventListener('change', async function () {
+      try {
+        await post({ action: 'set_enabled', enabled: $('#permEnabled').checked });
+        renderAll();
+        KXC.toast($('#permEnabled').checked ? '已启用命令权限接管' : '已关闭命令权限接管');
+      } catch (e) {
+        $('#permEnabled').checked = !!permData.enabled;
+        if (e.message !== 'unauthorized') KXC.toast('操作失败: ' + e.message);
+      }
+    });
+
+    $('#permReloadBtn').addEventListener('click', async function () {
+      try {
+        var data = await KXC.api('/api/permissions/reload', { method: 'POST', body: '{}' });
+        applyPermData(data);
+        initLevelDraft(currentLevel);
+        initPlayerDraft();
+        renderAll();
+        KXC.toast('权限配置已重载');
+      } catch (e) {
+        if (e.message !== 'unauthorized') KXC.toast('重载失败: ' + e.message);
+      }
+    });
+
+    $('#permRefreshBtn').addEventListener('click', async function () {
+      try {
+        var data = await KXC.api('/api/permissions/refresh-commands', { method: 'POST', body: '{}' });
+        applyPermData(data);
+        await loadCommands();
+        renderAll();
+        KXC.toast('命令列表已刷新');
+      } catch (e) {
+        if (e.message !== 'unauthorized') KXC.toast('刷新命令失败: ' + e.message);
+      }
+    });
+
+    $('#levelMode').addEventListener('change', function () {
+      levelDirty = true;
+      updateDirtyLabels();
+    });
+
+    function bindSearch(inputSel, listSel, draft, visible) {
+      $(inputSel).addEventListener('input', function () {
+        renderCommandTree($(listSel), draft, $(inputSel).value, visible, function () {
+          if (draft === levelDraft) { levelDirty = true; } else { playerDirty = true; }
+          updateDirtyLabels();
+        });
+      });
+    }
+    bindSearch('#cmdSearch', '#cmdList', levelDraft, levelVisiblePaths);
+    bindSearch('#playerCmdSearch', '#playerCmdList', playerDraft, playerVisiblePaths);
+
+    function bindBulk(btnSel, draft, visible, rerender) {
+      $(btnSel).addEventListener('click', function () {
+        var rule = this.getAttribute('data-rule');
+        visible.forEach(function (p) {
+          if (rule === 'inherit') delete draft[p]; else draft[p] = rule;
+        });
+        if (draft === levelDraft) levelDirty = true; else playerDirty = true;
+        rerender();
+      });
+    }
+    $('#bulkAllow').setAttribute('data-rule', 'allow');
+    $('#bulkDeny').setAttribute('data-rule', 'deny');
+    $('#bulkInherit').setAttribute('data-rule', 'inherit');
+    $('#pBulkAllow').setAttribute('data-rule', 'allow');
+    $('#pBulkDeny').setAttribute('data-rule', 'deny');
+    $('#pBulkInherit').setAttribute('data-rule', 'inherit');
+    bindBulk('#bulkAllow', levelDraft, levelVisiblePaths, renderLevelEditor);
+    bindBulk('#bulkDeny', levelDraft, levelVisiblePaths, renderLevelEditor);
+    bindBulk('#bulkInherit', levelDraft, levelVisiblePaths, renderLevelEditor);
+    bindBulk('#pBulkAllow', playerDraft, playerVisiblePaths, renderPlayerEditor);
+    bindBulk('#pBulkDeny', playerDraft, playerVisiblePaths, renderPlayerEditor);
+    bindBulk('#pBulkInherit', playerDraft, playerVisiblePaths, renderPlayerEditor);
+
+    $('#saveLevelBtn').addEventListener('click', async function () {
+      var rules = {};
+      Object.keys(levelDraft).forEach(function (k) {
+        if (levelDraft[k] === 'allow' || levelDraft[k] === 'deny') rules[k] = levelDraft[k];
+      });
+      try {
+        await post({ action: 'set_level_template', level: currentLevel, mode: $('#levelMode').value, rules: rules });
+        initLevelDraft(currentLevel);
+        renderAll();
+        KXC.toast('等级 ' + currentLevel + ' 模板已保存');
+      } catch (e) {
+        if (e.message !== 'unauthorized') KXC.toast('保存失败: ' + e.message);
+      }
+    });
+
+    $('#playerSelect').addEventListener('change', function () {
+      if (playerDirty && !window.confirm('当前玩家有未保存修改，切换将丢弃，继续吗？')) {
+        $('#playerSelect').value = selectedUuid;
+        return;
+      }
+      selectedUuid = this.value;
+      initPlayerDraft();
+      renderPlayerEditor();
+    });
+
+    $('#savePlayerBtn').addEventListener('click', async function () {
+      var p = findPlayer(selectedUuid);
+      if (!p) { KXC.toast('请先选择玩家'); return; }
+      var overrides = {};
+      Object.keys(playerDraft).forEach(function (k) {
+        if (playerDraft[k] === 'allow' || playerDraft[k] === 'deny') overrides[k] = playerDraft[k];
+      });
+      try {
+        await post({
+          action: 'set_player',
+          uuid: p.uuid,
+          name: p.name,
+          level: Number($('#playerLevel').value),
+          overrides: overrides
+        });
+        playerDirty = false;
+        initPlayerDraft();
+        renderAll();
+        KXC.toast('玩家设置已保存');
+      } catch (e) {
+        if (e.message !== 'unauthorized') KXC.toast('保存失败: ' + e.message);
+      }
+    });
+
+    $('#removePlayerBtn').addEventListener('click', async function () {
+      var p = findPlayer(selectedUuid);
+      if (!p) return;
+      if (!window.confirm('移除 ' + (p.name || p.uuid) + ' 的模组权限配置？玩家之后将套用 0 级默认模板。')) return;
+      try {
+        var data = await KXC.api('/api/permissions?uuid=' + encodeURIComponent(p.uuid), { method: 'DELETE' });
+        applyPermData(data);
+        selectedUuid = '';
+        initPlayerDraft();
+        renderAll();
+        KXC.toast('已移除玩家权限记录');
+      } catch (e) {
+        if (e.message !== 'unauthorized') KXC.toast('移除失败: ' + e.message);
+      }
+    });
+  }
+
+  var bound = false;
+  KXC.boot(async function () {
+    if (!bound) {
+      bound = true;
+      bindEvents();
+      initLevelDraft(0);
+    }
+    try {
+      await loadAll();
+    } catch (e) {
+      if (e.message !== 'unauthorized') KXC.toast('读取权限配置失败: ' + e.message);
+    }
+  });
+})();
+</script>
+</body>
+</html>

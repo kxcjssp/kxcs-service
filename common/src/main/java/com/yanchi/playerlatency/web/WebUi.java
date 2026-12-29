@@ -12,6 +12,8 @@ import com.yanchi.playerlatency.core.PlayerEntry;
 import com.yanchi.playerlatency.game.GameRulesService;
 import com.yanchi.playerlatency.model.LatencyMode;
 import com.yanchi.playerlatency.model.PlayerProfile;
+import com.yanchi.playerlatency.permission.CommandPermissionGate;
+import com.yanchi.playerlatency.permission.PermissionService;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -19,10 +21,13 @@ import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 同端口 Web 控制台的静态页面与 JSON API。
@@ -118,6 +123,9 @@ public final class WebUi {
             }
             if (path.equals("/api/player-action") && "POST".equals(req.method)) {
                 return playerAction(svc, req);
+            }
+            if (path.equals("/api/permissions") || path.startsWith("/api/permissions/")) {
+                return handlePermissions(svc, req, path);
             }
             if (path.equals("/api/reload") && "POST".equals(req.method)) {
                 svc.reloadConfig();
@@ -244,7 +252,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.2.9");
+        root.addProperty("version", "0.3.0");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -465,6 +473,326 @@ public final class WebUi {
         root.addProperty("command", command);
         root.addProperty("message", "已执行: " + command);
         return HttpResponse.json(200, root.toString());
+    }
+
+    private static HttpResponse handlePermissions(LatencyService svc, HttpRequest req, String path) {
+        if (!svc.configs().isConsoleAllowRemote() && !isLoopback(req.remoteAddress)) {
+            return HttpResponse.json(403, HttpCodec.errorJson("权限管理默认仅允许本机访问（consoleAllowRemote=false）"));
+        }
+        PermissionService ps = svc.permissions();
+        String actor = isLoopback(req.remoteAddress) ? "web(本机)" : "web(" + req.remoteAddress + ")";
+        try {
+            if (path.equals("/api/permissions/commands") && "GET".equals(req.method)) {
+                return HttpResponse.json(200, commandsCatalogJson(svc));
+            }
+            if (path.equals("/api/permissions") && "GET".equals(req.method)) {
+                return HttpResponse.json(200, permissionsJson(svc));
+            }
+            if (path.equals("/api/permissions/reload") && "POST".equals(req.method)) {
+                ps.reload();
+                return HttpResponse.json(200, permissionsJson(svc));
+            }
+            if (path.equals("/api/permissions/refresh-commands") && "POST".equals(req.method)) {
+                runOnServerThread(svc, () -> svc.permissionGate().refresh());
+                return HttpResponse.json(200, permissionsJson(svc));
+            }
+            if (path.equals("/api/permissions") && "DELETE".equals(req.method)) {
+                UUID uuid = resolvePlayerUuid(svc, req.param("uuid"), req.param("player"));
+                if (uuid == null) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("缺少或无法识别玩家"));
+                }
+                ps.removePlayer(uuid, actor);
+                return HttpResponse.json(200, permissionsJson(svc));
+            }
+            if (!path.equals("/api/permissions") || !"POST".equals(req.method)) {
+                return HttpResponse.json(405, HttpCodec.errorJson("方法不允许或未知权限接口"));
+            }
+            JsonObject o = parseJsonObject(req.body);
+            String action = str(o, "action");
+            if (action == null || action.isEmpty()) {
+                return HttpResponse.json(400, HttpCodec.errorJson("缺少 action"));
+            }
+            switch (action) {
+                case "set_enabled": {
+                    JsonElement el = o.get("enabled");
+                    if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isBoolean()) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("缺少布尔值 enabled"));
+                    }
+                    ps.setEnabled(el.getAsBoolean(), actor);
+                    break;
+                }
+                case "set_level_template": {
+                    Integer level = intOrNull(o, "level");
+                    if (level == null || level < 0 || level > 4) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("权限等级必须在 0~4 之间"));
+                    }
+                    String mode = str(o, "mode");
+                    Map<String, String> rules = parseRules(o.get("rules"));
+                    ps.setLevelTemplate(level, mode, rules, actor);
+                    break;
+                }
+                case "set_level_mode": {
+                    Integer level = intOrNull(o, "level");
+                    if (level == null || level < 0 || level > 4) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("权限等级必须在 0~4 之间"));
+                    }
+                    ps.setLevelMode(level, str(o, "mode"), actor);
+                    break;
+                }
+                case "set_level_rule": {
+                    Integer level = intOrNull(o, "level");
+                    if (level == null || level < 0 || level > 4) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("权限等级必须在 0~4 之间"));
+                    }
+                    ps.setLevelRule(level, str(o, "path"), str(o, "rule"), actor);
+                    break;
+                }
+                case "set_player": {
+                    String uuidRaw = str(o, "uuid");
+                    String name = str(o, "name");
+                    UUID uuid = resolvePlayerUuid(svc, uuidRaw, name);
+                    if (uuid == null) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("找不到玩家，请从在线玩家或已有配置中选择"));
+                    }
+                    Integer level = intOrNull(o, "level");
+                    if (level == null || level < 0 || level > 4) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("权限等级必须在 0~4 之间"));
+                    }
+                    Map<String, String> overrides = null;
+                    if (o.has("overrides") && o.get("overrides").isJsonObject()) {
+                        overrides = parseRules(o.get("overrides"));
+                    } else {
+                        PermissionService.RootData data = ps.copyData();
+                        PermissionService.PlayerPermission existing = data.players.get(uuid.toString());
+                        if (existing != null) {
+                            overrides = existing.overrides;
+                        }
+                    }
+                    if ((name == null || name.isBlank())) {
+                        name = playerDisplayName(svc, ps, uuid);
+                    }
+                    ps.setPlayer(uuid, name, level, overrides, actor);
+                    break;
+                }
+                case "set_player_rule": {
+                    UUID uuid = resolvePlayerUuid(svc, str(o, "uuid"), str(o, "name"));
+                    if (uuid == null) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("找不到玩家"));
+                    }
+                    ps.setPlayerRule(uuid, str(o, "name"), str(o, "path"), str(o, "rule"), actor);
+                    break;
+                }
+                case "remove_player": {
+                    UUID uuid = resolvePlayerUuid(svc, str(o, "uuid"), str(o, "name"));
+                    if (uuid == null) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("找不到玩家"));
+                    }
+                    ps.removePlayer(uuid, actor);
+                    break;
+                }
+                case "reload": {
+                    ps.reload();
+                    break;
+                }
+                case "refresh_commands": {
+                    runOnServerThread(svc, () -> svc.permissionGate().refresh());
+                    break;
+                }
+                default:
+                    return HttpResponse.json(400, HttpCodec.errorJson("未知 action: " + action));
+            }
+            return HttpResponse.json(200, permissionsJson(svc));
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.json(400, HttpCodec.errorJson(e.getMessage()));
+        } catch (Exception e) {
+            return HttpResponse.json(500, HttpCodec.errorJson("权限操作失败: " + e.getMessage()));
+        }
+    }
+
+    private static JsonObject parseJsonObject(byte[] body) {
+        try {
+            JsonElement el = JsonParser.parseString(new String(body, StandardCharsets.UTF_8));
+            if (!el.isJsonObject()) {
+                throw new IllegalArgumentException("请求体必须是 JSON 对象");
+            }
+            return el.getAsJsonObject();
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("JSON 格式错误");
+        }
+    }
+
+    private static Map<String, String> parseRules(JsonElement el) {
+        Map<String, String> rules = new LinkedHashMap<>();
+        if (el == null || !el.isJsonObject()) {
+            return rules;
+        }
+        for (Map.Entry<String, JsonElement> e : el.getAsJsonObject().entrySet()) {
+            if (e.getValue() != null && e.getValue().isJsonPrimitive()) {
+                rules.put(e.getKey(), e.getValue().getAsString());
+            }
+        }
+        return rules;
+    }
+
+    private static UUID resolvePlayerUuid(LatencyService svc, String uuidRaw, String name) {
+        String raw = uuidRaw != null && !uuidRaw.isBlank() ? uuidRaw : name;
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw.trim());
+        } catch (Exception ignored) {
+        }
+        PlayerEntry e = svc.findPlayer(raw.trim());
+        if (e == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(e.uuid);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String playerDisplayName(LatencyService svc, PermissionService ps, UUID uuid) {
+        PlayerEntry e = svc.findPlayer(uuid.toString());
+        if (e != null && e.name != null && !e.name.isBlank()) {
+            return e.name;
+        }
+        PermissionService.RootData data = ps.copyData();
+        PermissionService.PlayerPermission p = data.players.get(uuid.toString());
+        return p == null || p.name == null ? "" : p.name;
+    }
+
+    private static void runOnServerThread(LatencyService svc, Runnable task) {
+        CompletableFuture<Void> future = new CompletableFuture<>();
+        svc.platform().executeOnServerThread(() -> {
+            try {
+                task.run();
+                future.complete(null);
+            } catch (Throwable t) {
+                future.completeExceptionally(t);
+            }
+        });
+        try {
+            future.get(8, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String permissionsJson(LatencyService svc) {
+        PermissionService ps = svc.permissions();
+        PermissionService.RootData data = ps.copyData();
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("enabled", data.enabled);
+        root.addProperty("commandCount", svc.permissionGate().nodeCount());
+
+        JsonObject levels = new JsonObject();
+        for (int i = 0; i <= 4; i++) {
+            PermissionService.LevelTemplate t = data.levels.get(String.valueOf(i));
+            JsonObject lo = new JsonObject();
+            lo.addProperty("mode", t == null ? "inherit" : t.mode);
+            JsonObject rules = new JsonObject();
+            if (t != null && t.rules != null) {
+                for (Map.Entry<String, String> e : t.rules.entrySet()) {
+                    rules.addProperty(e.getKey(), e.getValue());
+                }
+            }
+            lo.add("rules", rules);
+            levels.add(String.valueOf(i), lo);
+        }
+        root.add("levels", levels);
+
+        Map<String, JsonObject> merged = new LinkedHashMap<>();
+        for (PlayerEntry pe : svc.listPlayers()) {
+            PermissionService.PlayerPermission pp = data.players.get(pe.uuid);
+            JsonObject po = new JsonObject();
+            po.addProperty("uuid", pe.uuid);
+            po.addProperty("name", pe.name == null ? "" : pe.name);
+            po.addProperty("online", pe.online);
+            po.addProperty("level", pp == null ? 0 : pp.level);
+            po.addProperty("configured", pp != null);
+            po.addProperty("updatedAt", pp == null ? "" : pp.updatedAt);
+            JsonObject ov = new JsonObject();
+            if (pp != null && pp.overrides != null) {
+                for (Map.Entry<String, String> e : pp.overrides.entrySet()) {
+                    ov.addProperty(e.getKey(), e.getValue());
+                }
+            }
+            po.add("overrides", ov);
+            merged.put(pe.uuid, po);
+        }
+        for (Map.Entry<String, PermissionService.PlayerPermission> e : data.players.entrySet()) {
+            if (merged.containsKey(e.getKey())) {
+                continue;
+            }
+            PermissionService.PlayerPermission pp = e.getValue();
+            JsonObject po = new JsonObject();
+            po.addProperty("uuid", e.getKey());
+            po.addProperty("name", pp.name == null ? "" : pp.name);
+            po.addProperty("online", false);
+            po.addProperty("level", pp.level);
+            po.addProperty("configured", true);
+            po.addProperty("updatedAt", pp.updatedAt == null ? "" : pp.updatedAt);
+            JsonObject ov = new JsonObject();
+            if (pp.overrides != null) {
+                for (Map.Entry<String, String> r : pp.overrides.entrySet()) {
+                    ov.addProperty(r.getKey(), r.getValue());
+                }
+            }
+            po.add("overrides", ov);
+            merged.put(e.getKey(), po);
+        }
+        JsonArray arr = new JsonArray();
+        for (JsonObject po : merged.values()) {
+            arr.add(po);
+        }
+        root.add("players", arr);
+
+        JsonArray audits = new JsonArray();
+        for (PermissionService.AuditEntry a : ps.auditEntries()) {
+            JsonObject ao = new JsonObject();
+            ao.addProperty("time", a.time);
+            ao.addProperty("actor", a.actor);
+            ao.addProperty("action", a.action);
+            ao.addProperty("target", a.target);
+            ao.addProperty("detail", a.detail);
+            audits.add(ao);
+            if (audits.size() >= 80) {
+                break;
+            }
+        }
+        root.add("audit", audits);
+        return root.toString();
+    }
+
+    private static String commandsCatalogJson(LatencyService svc) {
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("count", svc.permissionGate().nodeCount());
+        JsonArray arr = new JsonArray();
+        for (CommandPermissionGate.CommandEntry e : svc.permissionGate().catalog()) {
+            arr.add(commandEntryJson(e));
+        }
+        root.add("commands", arr);
+        return root.toString();
+    }
+
+    private static JsonObject commandEntryJson(CommandPermissionGate.CommandEntry e) {
+        JsonObject o = new JsonObject();
+        o.addProperty("path", e.path);
+        o.addProperty("name", e.name);
+        JsonArray children = new JsonArray();
+        if (e.children != null) {
+            for (CommandPermissionGate.CommandEntry c : e.children) {
+                children.add(commandEntryJson(c));
+            }
+        }
+        o.add("children", children);
+        return o;
     }
 
     private static PlayerEntry findOnlinePlayer(LatencyService svc, String name) {
@@ -703,6 +1031,9 @@ public final class WebUi {
             case "/console":
             case "/console.html":
                 return "console.html";
+            case "/permissions":
+            case "/permissions.html":
+                return "permissions.html";
             default:
                 return null;
         }

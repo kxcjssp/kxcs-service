@@ -8,6 +8,8 @@ import com.yanchi.playerlatency.model.LatencyMode;
 import com.yanchi.playerlatency.model.PlayerProfile;
 import com.yanchi.playerlatency.netty.LatencyChannelHandler;
 import com.yanchi.playerlatency.netty.NettyAccess;
+import com.yanchi.playerlatency.permission.CommandPermissionGate;
+import com.yanchi.playerlatency.permission.PermissionService;
 import com.yanchi.playerlatency.reflect.LatencyFieldAccess;
 import com.yanchi.playerlatency.web.HttpRequest;
 import com.yanchi.playerlatency.web.HttpResponse;
@@ -37,11 +39,20 @@ public final class LatencyService {
     private final AtomicBoolean warnedNoChannel = new AtomicBoolean(false);
     private LocalWebServer localWeb;
     private ConsoleService console;
+    private final PermissionService permissions;
+    private final CommandPermissionGate permissionGate;
 
     private LatencyService(Platform platform) {
         this.platform = platform;
         this.configs = new ConfigManager(platform.configDir());
         this.gameRules = new GameRulesService(platform);
+        this.permissions = new PermissionService(platform);
+        this.permissionGate = new CommandPermissionGate(platform, permissions);
+        this.permissions.setChangeListener(() -> platform.executeOnServerThread(() -> {
+            for (PlayerSession s : sessions.values()) {
+                platform.resendCommands(s.uuid);
+            }
+        }));
     }
 
     public static synchronized void start(Platform platform) {
@@ -107,6 +118,7 @@ public final class LatencyService {
             }
         }
         svc.sessions.clear();
+        svc.permissions.shutdown();
         svc.configs.save();
         svc.platform.info("KXC's service 已停止");
     }
@@ -129,6 +141,23 @@ public final class LatencyService {
 
     public GameRulesService gameRules() {
         return gameRules;
+    }
+
+    public PermissionService permissions() {
+        return permissions;
+    }
+
+    public CommandPermissionGate permissionGate() {
+        return permissionGate;
+    }
+
+    /** 服务器启动后（全部模组命令注册完成）扫描并接管命令树的权限判定 */
+    public void onServerStarted() {
+        try {
+            permissionGate.refresh();
+        } catch (Throwable e) {
+            platform.warn("命令权限初始化失败: " + e.getMessage());
+        }
     }
 
     // ---------------- 玩家会话 ----------------
@@ -266,6 +295,11 @@ public final class LatencyService {
 
     public void reloadConfig() {
         configs.load();
+        try {
+            permissions.reload();
+        } catch (Throwable e) {
+            platform.warn("重新加载权限配置失败: " + e.getMessage());
+        }
         platform.executeOnServerThread(() -> {
             for (UUID u : new ArrayList<>(sessions.keySet())) {
                 applyToSession(u);

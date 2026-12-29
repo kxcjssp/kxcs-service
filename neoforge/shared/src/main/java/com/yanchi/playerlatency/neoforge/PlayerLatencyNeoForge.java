@@ -9,6 +9,7 @@ import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -26,6 +27,14 @@ public class PlayerLatencyNeoForge {
     @SubscribeEvent
     public void onServerStarting(ServerStartingEvent event) {
         LatencyService.start(new NeoForgePlatform(event.getServer(), FMLPaths.CONFIGDIR.get(), LOGGER));
+    }
+
+    @SubscribeEvent
+    public void onServerStarted(ServerStartedEvent event) {
+        LatencyService svc = LatencyService.peek();
+        if (svc != null) {
+            svc.onServerStarted();
+        }
     }
 
     @SubscribeEvent

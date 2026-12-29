@@ -12,7 +12,8 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
   - 单人游戏（未开局域网）：自动在 `127.0.0.1:8082` 提供本地控制台，访问 `http://127.0.0.1:8082/`。
   - 访问令牌保存在 `config/player-latency.json` 的 `webToken`，也可在启动日志或 `/plag web` 中查看。
 - **游戏配置（热生效）**：Web 页面以分组开关形式列出当前世界的布尔型游戏规则（Gamerule），切换后立即通过原版命令生效并写入存档，无需重启；兼容 1.20.x 旧规则名与 26.x 新规则名。
-- **多页面 Web 控制台**：主页面 `/` 为服务器状态总览（版本、端口、在线玩家、延迟/终端/游戏规则概览），另有 `/latency` 延迟管理、`/players` 玩家操作、`/game` 游戏配置、`/console` 服务端终端四个独立页面，顶部导航切换。
+- **多页面 Web 控制台**：主页面 `/` 为服务器状态总览（版本、端口、在线玩家、延迟/终端/游戏规则概览），另有 `/latency` 延迟管理、`/players` 玩家操作、`/permissions` 权限管理、`/game` 游戏配置、`/console` 服务端终端独立页面，顶部导航切换。
+- **按命令精确权限管理**：`/permissions` 页面提供权限等级 0~4 五套命令模板，支持逐条命令及子命令（如 `effect.give` / `effect.clear`）设置“允许 / 禁止 / 默认”；等级可选“跟随原版”或“严格白名单”模式，并可为指定玩家设置等级及单独命令覆盖。底层通过包装 Brigadier 命令节点 requirement 同时控制执行与 Tab 补全，权限修改后立即向在线玩家重发命令树；控制台、命令方块与函数执行保持原版不受影响。默认接管开关关闭，可在页面开启。
 - **玩家操作页**：下拉选择在线玩家与参数，快捷执行游戏模式、状态效果、传送、经验等级、给予物品、踢出及治疗/喂饱/击杀/清空背包/OP 等操作。给予物品按食物、武器、工具、盔甲、材料、道具、方块分组，数量可手动输入（1~9999），附魔栏位默认 3 条并可点击“添加附魔”手动扩充（最多 10 条，可逐条移除）并选择等级（支持“自定义…”手动输入，附魔等级与状态效果等级上限均为 255；附魔书写入附魔书词条），并自动适配 1.20.1 NBT、1.20.2~1.21.4 组件及 1.21.5+/26.x 组件语法。
 - **网页服务端终端**：在 Web 页面实时查看服务端日志并执行服务端控制台命令（权限等同服务端控制台）。测试版本默认开启，默认仅允许本机访问；使用页面登录令牌或独立 `consoleToken` 均可访问。
 - **游戏内命令**：`/plag` 系列子命令。
@@ -22,11 +23,11 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 
 | 版本线 | 基准版本 | Fabric | Forge | NeoForge |
 | --- | --- | --- | --- | --- |
-| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-0.2.9.jar` | `kxcs-service-forge-1.20.x-0.2.9.jar` | `kxcs-service-neoforge-1.20.x-0.2.9.jar` |
-| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.2.9.jar` | `kxcs-service-forge-1.21.x-0.2.9.jar` | `kxcs-service-neoforge-1.21.x-0.2.9.jar` |
-| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.2.9.jar` | `kxcs-service-forge-26.x-0.2.9.jar` | `kxcs-service-neoforge-26.x-0.2.9.jar` |
+| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-0.3.0.jar` | `kxcs-service-forge-1.20.x-0.3.0.jar` | `kxcs-service-neoforge-1.20.x-0.3.0.jar` |
+| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.3.0.jar` | `kxcs-service-forge-1.21.x-0.3.0.jar` | `kxcs-service-neoforge-1.21.x-0.3.0.jar` |
+| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.3.0.jar` | `kxcs-service-forge-26.x-0.3.0.jar` | `kxcs-service-neoforge-26.x-0.3.0.jar` |
 
-发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.2.9-all-loaders.zip`；也可从 [GitHub Releases](https://github.com/kxcjssp/kxcs-service/releases) 下载当前或历史版本的 9 个 jar 附件。
+发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.3.0-all-loaders.zip`；也可从 [GitHub Releases](https://github.com/kxcjssp/kxcs-service/releases) 下载当前或历史版本的 9 个 jar 附件。
 
 ## 安装
 
@@ -43,6 +44,18 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 - **令牌**：首次启动自动生成，位于 `config/player-latency.json` 的 `webToken`，页面首次访问时输入即可。
 
 页面可以查看在线玩家、修改每个玩家的启用状态、模式、延迟、抖动、显示 ping，也支持添加离线玩家配置、重载配置和更换令牌。
+
+### 权限管理
+
+- `/permissions` 页面由顶部“按命令精确权限接管”开关控制是否生效（默认关闭，配置与规则可先编辑保存）。
+- **权限等级模板**：默认 5 个等级（0~4 级）。每个等级可选择：
+  - **跟随原版**：未单独设置的命令回退原版判定，适合平滑迁移；
+  - **严格白名单**：未明确“允许”的命令全部禁止，适合完全自定义每个等级可用命令。
+- 页面列出服务端当前注册的全部顶层命令及子命令（包含模组命令），每条可设为“默认 / 允许 / 禁止”，支持搜索与批量设置；例如只允许 `effect give`、禁止 `effect clear`。
+- **玩家权限分配**：为在线或已有记录的玩家选择 0~4 等级，并可配置仅对该玩家生效的单独命令覆盖（优先于等级模板）。
+- 权限规则保存在 `config/player-latency-permissions.json`，并在日志中记录审计记录；页面可查看最近 80 条变更记录。
+- 通过包装 Brigadier 命令节点 requirement，实现执行拦截与 Tab 补全/命令树同步隐藏；修改后立即向在线玩家重发命令树。控制台、命令方块、函数等非玩家来源保持原版行为；权限服务异常时回退原版判定。
+- 权限管理接口复用现有登录令牌，并默认仅允许本机回环访问（与终端一致，远程需开启 `consoleAllowRemote`）。
 
 ### 服务端终端
 
@@ -74,7 +87,9 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 
 ## 配置文件
 
-路径：`config/player-latency.json`（单机与专用服均在各自游戏目录的 `config/` 下）。
+延迟配置路径：`config/player-latency.json`（单机与专用服均在各自游戏目录的 `config/` 下）。
+
+权限管理配置单独保存在 `config/player-latency-permissions.json`，包含接管开关 `enabled`、等级 `levels`（`0`~`4` 对应 `mode` 与 `rules`）以及玩家 `players`（等级与单独命令覆盖）。
 
 主要字段：
 
@@ -124,12 +139,12 @@ common/    纯 Java 核心：配置、会话管理、命令解析、Netty 延迟
 fabric/    Fabric 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 forge/     Forge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 neoforge/  NeoForge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
-dist/      构建好的 0.2.9 发布 jar 与汇总压缩包
+dist/      构建好的 0.3.0 发布 jar 与汇总压缩包
 ```
 
 ## 验证情况与注意事项
 
-- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权；在 Fabric 26.1.2 上验证了网页终端日志流、命令执行、令牌鉴权与页面交互；0.2.9 在 Fabric 26.1.2 上验证了扩充后的物品 ID、`give ... [enchantments={...}]` 附魔语法、数量手动输入（1~9999）、附魔栏位动态扩充与自定义附魔/效果等级（1~255）输入。
+- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权；在 Fabric 26.1.2 上验证了网页终端日志流、命令执行、令牌鉴权与页面交互；0.2.9 在 Fabric 26.1.2 上验证了扩充后的物品 ID、`give ... [enchantments={...}]` 附魔语法、数量手动输入（1~9999）、附魔栏位动态扩充与自定义附魔/效果等级（1~255）输入。0.3.0 在 Fabric 26.1.2 上验证了命令树扫描（451 条命令/子命令）、权限页面与 API（等级模板、玩家等级与覆盖、审计）、配置持久化，以及命令节点 requirement 包装后 allow/deny/inherit、严格模式、子命令放行与禁止、控制台豁免等核心判定。
 - Forge / NeoForge 以及其他版本线已完成构建与产物结构校验，尚未逐一进行完整运行期联调；使用中如遇问题请附带 `logs/latest.log` 反馈。
 - 单人游戏未开 LAN 时没有游戏 TCP 端口，Web UI 使用本地 `127.0.0.1:8082`；开启 LAN 后也可继续通过 LAN 端口访问同端口 Web UI。
 - 内部 mod id 保持为 `playerlatency`，配置文件仍为 `config/player-latency.json`，命令仍为 `/plag`，以便与旧版本配置兼容。
