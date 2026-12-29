@@ -26,7 +26,7 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 | 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.2.9.jar` | `kxcs-service-forge-1.21.x-0.2.9.jar` | `kxcs-service-neoforge-1.21.x-0.2.9.jar` |
 | 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.2.9.jar` | `kxcs-service-forge-26.x-0.2.9.jar` | `kxcs-service-neoforge-26.x-0.2.9.jar` |
 
-发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.2.9-all-loaders.zip`。
+发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.2.9-all-loaders.zip`；也可从 [GitHub Releases](https://github.com/kxcjssp/kxcs-service/releases) 下载当前或历史版本的 9 个 jar 附件。
 
 ## 安装
 
@@ -46,8 +46,8 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 
 ### 服务端终端
 
-- 页面下方“服务端终端”面板实时显示服务端日志（约 0.6 秒轮询刷新），输入框可执行全部 Minecraft 服务端命令（如 `say hello`、`list`、`op <玩家>`、`stop`），支持历史命令上下键、清空日志与自动滚动。
-- 页面登录使用的 `webToken`（或通用令牌）即可访问终端；配置中还会自动生成独立 `consoleToken`（写入 `config/player-latency.json` 并打印在启动日志中），也可用它在页面单独登录。
+- `/console` 页面的服务端终端面板实时显示服务端日志（约 0.6 秒轮询刷新），输入框可执行全部 Minecraft 服务端命令（如 `say hello`、`list`、`op <玩家>`、`stop`），支持历史命令上下键、清空日志与自动滚动。
+- 页面登录使用的 `webToken` 即可访问终端；配置中还会自动生成独立 `consoleToken`（写入 `config/player-latency.json` 并打印在启动日志中），也可用它在页面单独登录。
 - 默认仅允许本机回环地址访问终端；需要远程管理专用服时，将配置中的 `consoleAllowRemote` 改为 `true`（请务必保管好 `consoleToken`，终端权限等同于服务端控制台）。
 
 ## 命令
@@ -129,7 +129,7 @@ dist/      构建好的 0.2.9 发布 jar 与汇总压缩包
 
 ## 验证情况与注意事项
 
-- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权；在 Fabric 26.1.2 上验证了网页终端日志流、命令执行、令牌鉴权与页面交互；0.2.9 在 Fabric 26.1.2 上验证了扩充后的物品 ID 与 `give ... [enchantments={...}]` 附魔语法。
+- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权；在 Fabric 26.1.2 上验证了网页终端日志流、命令执行、令牌鉴权与页面交互；0.2.9 在 Fabric 26.1.2 上验证了扩充后的物品 ID、`give ... [enchantments={...}]` 附魔语法、数量手动输入（1~9999）、附魔栏位动态扩充与自定义附魔/效果等级（1~255）输入。
 - Forge / NeoForge 以及其他版本线已完成构建与产物结构校验，尚未逐一进行完整运行期联调；使用中如遇问题请附带 `logs/latest.log` 反馈。
 - 单人游戏未开 LAN 时没有游戏 TCP 端口，Web UI 使用本地 `127.0.0.1:8082`；开启 LAN 后也可继续通过 LAN 端口访问同端口 Web UI。
 - 内部 mod id 保持为 `playerlatency`，配置文件仍为 `config/player-latency.json`，命令仍为 `/plag`，以便与旧版本配置兼容。
