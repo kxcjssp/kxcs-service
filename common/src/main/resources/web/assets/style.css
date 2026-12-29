@@ -180,6 +180,7 @@ details.add summary { cursor: pointer; font-weight: 600; }
 .ench-row .ench-select { flex: 1 1 auto; min-width: 0; }
 .ench-row .ench-level { flex: 0 0 72px; }
 .ench-row .ench-remove { flex: 0 0 32px; padding: 0; font-size: 16px; line-height: 1; }
+.ench-row .ench-custom { flex: 0 0 62px; width: 62px; padding-left: 6px; padding-right: 4px; }
 .ench-row select:disabled { opacity: .45; cursor: not-allowed; }
 .result-panel { margin-bottom: 16px; }
 .action-result { margin: 10px 0 0; background: var(--muted-card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; min-height: 42px; }

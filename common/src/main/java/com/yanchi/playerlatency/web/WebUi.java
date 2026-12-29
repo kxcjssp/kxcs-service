@@ -244,7 +244,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.2.8");
+        root.addProperty("version", "0.2.9");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -350,8 +350,8 @@ public final class WebUi {
                 if (duration == null || duration < 1 || duration > 7200) {
                     return HttpResponse.json(400, HttpCodec.errorJson("效果时长不合法"));
                 }
-                if (amplifier == null || amplifier < 0 || amplifier > 9) {
-                    return HttpResponse.json(400, HttpCodec.errorJson("效果等级不合法"));
+                if (amplifier == null || amplifier < 0 || amplifier > 254) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("效果等级不合法（1-255）"));
                 }
                 command = "effect give " + targetName + " minecraft:" + effect + " " + duration + " " + amplifier;
                 break;
@@ -415,13 +415,12 @@ public final class WebUi {
                         if (eid == null || eid.isEmpty()) {
                             continue;
                         }
-                        Integer max = GIVE_ENCHANTS.get(eid);
-                        if (max == null) {
+                        if (!GIVE_ENCHANTS.containsKey(eid)) {
                             return HttpResponse.json(400, HttpCodec.errorJson("未知的附魔: " + eid));
                         }
                         Integer lvl = intOrNull(eo, "level");
-                        if (lvl == null || lvl < 1 || lvl > max) {
-                            return HttpResponse.json(400, HttpCodec.errorJson("附魔等级不合法: " + eid + "（1-" + max + "）"));
+                        if (lvl == null || lvl < 1 || lvl > 255) {
+                            return HttpResponse.json(400, HttpCodec.errorJson("附魔等级不合法: " + eid + "（1-255）"));
                         }
                         final String fid = eid;
                         if (enchants.stream().noneMatch(x -> x[0].equals(fid))) {

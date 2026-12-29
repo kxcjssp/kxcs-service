@@ -114,7 +114,9 @@
               <option value="2">III</option>
               <option value="3">IV</option>
               <option value="4">V</option>
+              <option value="custom">自定义…</option>
             </select>
+            <input id="ampCustom" type="number" min="1" max="255" step="1" inputmode="numeric" placeholder="等级 1~255" hidden>
           </label>
         </div>
         <div class="btn-row">
@@ -398,8 +400,26 @@
   $('#modeBtn').addEventListener('click', function () {
     runAction({ action: 'gamemode', args: { mode: $('#modeSelect').value } }, '切换游戏模式');
   });
+  $('#ampSelect').addEventListener('change', function () {
+    var custom = $('#ampSelect').value === 'custom';
+    $('#ampCustom').hidden = !custom;
+    if (custom) $('#ampCustom').focus();
+  });
   $('#effectBtn').addEventListener('click', function () {
-    runAction({ action: 'effect', args: { effect: $('#effectSelect').value, seconds: Number($('#durationSelect').value), amplifier: Number($('#ampSelect').value) } }, '给予状态效果');
+    var amp;
+    if ($('#ampSelect').value === 'custom') {
+      var lvl = Math.floor(Number($('#ampCustom').value));
+      if (!isFinite(lvl) || lvl < 1 || lvl > 255) {
+        showResult('效果等级必须是 1 ~ 255 之间的整数。');
+        KXC.toast('效果等级不合法（1 ~ 255）');
+        $('#ampCustom').focus();
+        return;
+      }
+      amp = lvl - 1;
+    } else {
+      amp = Number($('#ampSelect').value);
+    }
+    runAction({ action: 'effect', args: { effect: $('#effectSelect').value, seconds: Number($('#durationSelect').value), amplifier: amp } }, '给予状态效果');
   });
   $('#clearEffectsBtn').addEventListener('click', function () { runAction({ action: 'clear_effects' }, '清除状态效果'); });
   $('#tpBtn').addEventListener('click', function () {
@@ -454,10 +474,11 @@
       sel.appendChild(og);
     });
   }
-  function syncEnchantLevel(sel, lv) {
+  function syncEnchantLevel(sel, lv, custom) {
     var id = sel.value;
-    var old = Number(lv.value) || 1;
+    var old = lv.value;
     lv.innerHTML = '';
+    if (custom) custom.hidden = true;
     if (!id) {
       lv.disabled = true;
       return;
@@ -469,8 +490,18 @@
       o.textContent = ['I', 'II', 'III', 'IV', 'V'][i - 1] || String(i);
       lv.appendChild(o);
     }
+    var co = document.createElement('option');
+    co.value = 'custom';
+    co.textContent = '自定义…';
+    lv.appendChild(co);
     lv.disabled = false;
-    lv.value = String(Math.min(old, max));
+    if (old === 'custom') {
+      lv.value = 'custom';
+      if (custom) custom.hidden = false;
+    } else {
+      var n = Number(old) || 1;
+      lv.value = String(Math.min(n, max));
+    }
   }
   function renumberEnchantSlots() {
     Array.prototype.forEach.call($('#enchGrid').children, function (label, i) {
@@ -495,13 +526,26 @@
     var lv = document.createElement('select');
     lv.className = 'ench-level';
     lv.disabled = true;
+    var custom = document.createElement('input');
+    custom.type = 'number';
+    custom.className = 'ench-custom';
+    custom.min = '1';
+    custom.max = '255';
+    custom.step = '1';
+    custom.placeholder = '1~255';
+    custom.hidden = true;
     var rm = document.createElement('button');
     rm.type = 'button';
     rm.className = 'ench-remove';
     rm.title = '移除该附魔栏位';
     rm.textContent = '×';
     initEnchantSelect(sel);
-    sel.addEventListener('change', function () { syncEnchantLevel(sel, lv); });
+    sel.addEventListener('change', function () { syncEnchantLevel(sel, lv, custom); });
+    lv.addEventListener('change', function () {
+      var isCustom = lv.value === 'custom';
+      custom.hidden = !isCustom;
+      if (isCustom) custom.focus();
+    });
     rm.addEventListener('click', function (ev) {
       ev.preventDefault();
       if (grid.children.length <= 1) {
@@ -513,24 +557,40 @@
     });
     row.appendChild(sel);
     row.appendChild(lv);
+    row.appendChild(custom);
     row.appendChild(rm);
     field.appendChild(caption);
     field.appendChild(row);
     grid.appendChild(field);
-    syncEnchantLevel(sel, lv);
+    syncEnchantLevel(sel, lv, custom);
     renumberEnchantSlots();
   }
   for (var ei = 0; ei < 3; ei++) addEnchantSlot();
   $('#addEnchantBtn').addEventListener('click', addEnchantSlot);
   function collectEnchants() {
     var out = [];
-    Array.prototype.forEach.call(document.querySelectorAll('#enchGrid .ench-select'), function (sel) {
+    var sels = document.querySelectorAll('#enchGrid .ench-select');
+    for (var i = 0; i < sels.length; i++) {
+      var sel = sels[i];
       var id = sel.value;
-      if (!id) return;
-      var lv = sel.parentNode.querySelector('.ench-level');
-      var level = Number(lv && lv.value) || 1;
+      if (!id) continue;
+      var row = sel.parentNode;
+      var lv = row.querySelector('.ench-level');
+      var level;
+      if (lv.value === 'custom') {
+        var input = row.querySelector('.ench-custom');
+        level = Math.floor(Number(input && input.value));
+        if (!isFinite(level) || level < 1 || level > 255) {
+          showResult('附魔等级必须是 1 ~ 255 之间的整数。');
+          KXC.toast('附魔等级不合法（1 ~ 255）');
+          if (input) input.focus();
+          return null;
+        }
+      } else {
+        level = Number(lv.value) || 1;
+      }
       if (!out.some(function (e) { return e.id === id; })) out.push({ id: id, level: level });
-    });
+    }
     return out;
   }
 
@@ -547,7 +607,9 @@
       KXC.toast('数量不合法（1 ~ 9999）');
       return;
     }
-    runAction({ action: 'give', args: { item: $('#itemSelect').value, count: raw, enchants: collectEnchants() } }, '给予物品');
+    var enchants = collectEnchants();
+    if (!enchants) return;
+    runAction({ action: 'give', args: { item: $('#itemSelect').value, count: raw, enchants: enchants } }, '给予物品');
   });
   $('#kickBtn').addEventListener('click', function () {
     runAction({ action: 'kick', args: { reason: $('#kickReasonSelect').value } }, '踢出玩家');
