@@ -327,6 +327,8 @@
     try {
       var data = await KXC.api('/api/items');
       allItems = (data && data.items) || [];
+      var apiNames = (data && data.names) || {};
+      Object.keys(apiNames).forEach(function (k) { ITEM_NAMES[k] = apiNames[k]; });
       itemsLoaded = true;
       $('#itemSearchLabel').textContent = '筛选物品（共 ' + allItems.length + ' 种）';
       renderItemOptions($('#itemSearch').value);

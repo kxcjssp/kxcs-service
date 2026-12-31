@@ -1,22 +1,35 @@
 package com.yanchi.playerlatency.game;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
 /**
  * 服务端物品注册表目录：通过反射读取 BuiltInRegistries.ITEM，支持 1.20.x ~ 26.x 与所有模组物品。
  * 反射失败时回退到内置常见物品列表，保证功能仍可用。
+ * 中文名称优先读取物品的翻译键（descriptionId），使用内置官方简中语言表与模组自带 lang 文件解析。
  */
 public final class ItemCatalog {
     private static volatile Set<String> cache;
+    private static volatile Map<String, String> langCache;
+    private static volatile Map<String, String> nameCache;
 
     /** 内置回退物品（反射不可用时使用） */
     private static final String[] FALLBACK = {
@@ -86,21 +99,150 @@ public final class ItemCatalog {
         return id != null && ids().contains(id);
     }
 
-    private static Set<String> reflectRegistry() {
+    /**
+     * 返回物品 ID -> 中文名称的映射（尽可能覆盖全部原版物品，并尝试读取模组自带的 zh_cn 语言文件）。
+     */
+    public static Map<String, String> names() {
+        Map<String, String> local = nameCache;
+        if (local != null) {
+            return local;
+        }
+        synchronized (ItemCatalog.class) {
+            local = nameCache;
+            if (local != null) {
+                return local;
+            }
+            Map<String, String> vanillaLang = languageMap();
+            Object registry = findItemRegistry();
+            Map<String, String> descIds = registry == null
+                    ? Collections.emptyMap() : readDescriptionIds(registry);
+            Map<String, String> modLang = loadModLanguage(ids());
+            Map<String, String> out = new LinkedHashMap<>();
+            for (String id : ids()) {
+                String name = resolveName(id, descIds, vanillaLang, modLang);
+                if (name != null && !name.isBlank()) {
+                    out.put(id, name);
+                }
+            }
+            nameCache = Collections.unmodifiableMap(out);
+            return nameCache;
+        }
+    }
+
+    private static String resolveName(String id, Map<String, String> descIds,
+                                      Map<String, String> vanillaLang, Map<String, String> modLang) {
+        String desc = descIds.get(id);
+        if (desc != null) {
+            String zh = vanillaLang.get(desc);
+            if (zh == null) {
+                zh = modLang.get(desc);
+            }
+            if (zh != null && !zh.isBlank()) {
+                return zh;
+            }
+        }
+        int colon = id.indexOf(':');
+        if (colon <= 0) {
+            return null;
+        }
+        String ns = id.substring(0, colon);
+        String path = id.substring(colon + 1);
+        for (String prefix : new String[]{"item.", "block."}) {
+            String key = prefix + ns + "." + path;
+            String zh = vanillaLang.get(key);
+            if (zh == null) {
+                zh = modLang.get(key);
+            }
+            if (zh != null && !zh.isBlank()) {
+                return zh;
+            }
+        }
+        return null;
+    }
+
+    private static Map<String, String> languageMap() {
+        Map<String, String> local = langCache;
+        if (local != null) {
+            return local;
+        }
+        synchronized (ItemCatalog.class) {
+            local = langCache;
+            if (local != null) {
+                return local;
+            }
+            Map<String, String> map = new LinkedHashMap<>();
+            try (InputStream in = ItemCatalog.class.getClassLoader()
+                    .getResourceAsStream("playerlatency/zh_cn_items.json")) {
+                if (in != null) {
+                    JsonElement root = JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                    if (root.isJsonObject()) {
+                        JsonObject obj = root.getAsJsonObject();
+                        for (Map.Entry<String, JsonElement> e : obj.entrySet()) {
+                            JsonElement v = e.getValue();
+                            if (v != null && v.isJsonPrimitive()) {
+                                map.put(e.getKey(), v.getAsString());
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            langCache = Collections.unmodifiableMap(map);
+            return langCache;
+        }
+    }
+
+    /** 尝试从类加载器可见的模组资源中读取各命名空间的 zh_cn.json，失败的模组保持未翻译。 */
+    private static Map<String, String> loadModLanguage(Set<String> ids) {
+        Set<String> namespaces = new LinkedHashSet<>();
+        for (String id : ids) {
+            int colon = id.indexOf(':');
+            if (colon > 0) {
+                String ns = id.substring(0, colon);
+                if (!"minecraft".equals(ns)) {
+                    namespaces.add(ns);
+                }
+            }
+        }
+        if (namespaces.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<String, String> extra = new LinkedHashMap<>();
+        ClassLoader cl = ItemCatalog.class.getClassLoader();
+        for (String ns : namespaces) {
+            try {
+                Enumeration<URL> urls = cl.getResources("assets/" + ns + "/lang/zh_cn.json");
+                while (urls.hasMoreElements()) {
+                    try (InputStream in = urls.nextElement().openStream()) {
+                        JsonElement root = JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                        if (root.isJsonObject()) {
+                            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject().entrySet()) {
+                                JsonElement v = e.getValue();
+                                if (v != null && v.isJsonPrimitive()) {
+                                    extra.put(e.getKey(), v.getAsString());
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return extra;
+    }
+
+    private static Object findItemRegistry() {
         try {
             Class<?> bir = Class.forName("net.minecraft.core.registries.BuiltInRegistries");
-            Object reg = null;
             try {
                 Field itemField = bir.getDeclaredField("ITEM");
                 itemField.setAccessible(true);
-                reg = itemField.get(null);
-            } catch (Throwable ignored) {
-            }
-            if (reg != null) {
-                Set<String> ids = readRegistryKeys(reg);
-                if (!ids.isEmpty()) {
-                    return ids;
+                Object reg = itemField.get(null);
+                if (reg != null) {
+                    return reg;
                 }
+            } catch (Throwable ignored) {
             }
             for (Field f : bir.getDeclaredFields()) {
                 if (!Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) {
@@ -114,14 +256,73 @@ public final class ItemCatalog {
                     }
                     Set<String> ids = readRegistryKeys(candidate);
                     if (looksLikeItemRegistry(ids)) {
-                        return ids;
+                        return candidate;
                     }
                 } catch (Throwable ignored) {
                 }
             }
         } catch (Throwable ignored) {
         }
-        return Collections.emptySet();
+        return null;
+    }
+
+    private static Map<String, String> readDescriptionIds(Object registry) {
+        Map<String, String> out = new LinkedHashMap<>();
+        try {
+            Method m = registry.getClass().getMethod("entrySet");
+            Object res = m.invoke(registry);
+            if (!(res instanceof Set<?> set)) {
+                return out;
+            }
+            Class<?> itemClass = Class.forName("net.minecraft.world.item.Item");
+            Method getDesc = itemClass.getMethod("getDescriptionId");
+            for (Object e : set) {
+                if (!(e instanceof Map.Entry<?, ?> entry)) {
+                    continue;
+                }
+                Object key = entry.getKey();
+                Object val = entry.getValue();
+                if (key == null || val == null) {
+                    continue;
+                }
+                String id = keyId(key);
+                if (id == null) {
+                    continue;
+                }
+                try {
+                    Object desc = getDesc.invoke(val);
+                    if (desc instanceof String s && !s.isBlank()) {
+                        out.put(id, s);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    private static String keyId(Object key) {
+        for (String name : new String[]{"location", "identifier"}) {
+            try {
+                Method m = key.getClass().getMethod(name);
+                m.setAccessible(true);
+                Object loc = m.invoke(key);
+                if (loc != null) {
+                    String s = String.valueOf(loc);
+                    if (s.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
+                        return s;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static Set<String> reflectRegistry() {
+        Object reg = findItemRegistry();
+        return reg == null ? Collections.emptySet() : readRegistryKeys(reg);
     }
 
     private static Set<String> readRegistryKeys(Object registry) {
