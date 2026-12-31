@@ -3,7 +3,7 @@ plugins {
     id 'java'
 }
 
-version = '0.3.5'
+version = '0.3.6'
 group = 'com.yanchi'
 
 base {

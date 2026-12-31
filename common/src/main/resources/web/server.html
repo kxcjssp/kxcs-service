@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>服务器配置 · KXC's service 控制台</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>KXC's service 控制台</h1>
+      <p class="sub" id="serverInfo">与游戏共用端口 · 正在读取状态…</p>
+    </div>
+    <div class="top-actions">
+      <button id="refreshBtn" hidden>刷新</button>
+      <button id="reloadBtn" hidden>重载配置</button>
+      <button id="logoutBtn" hidden>更换令牌</button>
+    </div>
+  </header>
+  <nav class="pages">
+    <a href="/">状态</a>
+    <a href="/latency">延迟管理</a>
+    <a href="/players">玩家操作</a>
+    <a href="/permissions">权限管理</a>
+    <a href="/game">游戏配置</a>
+    <a href="/server" class="active">服务器配置</a>
+    <a href="/console">服务端终端</a>
+    <a href="/mods">模组管理</a>
+    <a href="/settings">本模组设置</a>
+  </nav>
+  <section id="authPanel" class="card">
+    <h2>输入访问令牌</h2>
+    <p>令牌在服务器启动日志里打印，也可在 config/player-latency.json 的 webToken 查看。</p>
+    <div class="auth-row">
+      <input id="tokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="webToken">
+      <button id="connectBtn" class="primary">连接</button>
+    </div>
+    <div class="msg" id="authMsg"></div>
+  </section>
+  <main id="app" hidden>
+    <section class="card settings-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">服务器默认配置 <span class="hot-badge warn-badge">需重启生效</span></div>
+          <div class="panel-desc">编辑服务端根目录的 <span class="mono">server.properties</span>，保存前自动备份到 <span class="mono">config/.kxcs-backups/</span>；写入后需重启服务端生效，未知配置项与注释会原样保留。</div>
+        </div>
+        <div class="btn-row">
+          <button id="serverReloadBtn" type="button">重新读取</button>
+        </div>
+      </div>
+      <div id="fieldsRoot"></div>
+      <div class="settings-save-row">
+        <span class="settings-msg" id="serverMsg"></span>
+        <button id="serverSaveBtn" class="primary" type="button">保存到 server.properties</button>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = KXC.$;
+  var el = KXC.el;
+  var fields = [];
+
+  function inputId(f) { return 'sp_' + f.key.replace(/[^a-zA-Z0-9_]/g, '_'); }
+
+  function renderFields() {
+    var root = $('#fieldsRoot');
+    root.innerHTML = '';
+    var groups = [];
+    var map = {};
+    fields.forEach(function (f) {
+      var g = f.group || '其他';
+      if (!map[g]) { map[g] = []; groups.push(g); }
+      map[g].push(f);
+    });
+    groups.forEach(function (g) {
+      var sec = el('div', 'settings-group');
+      sec.appendChild(el('div', 'settings-group-title', g));
+      var grid = el('div', 'settings-grid');
+      map[g].forEach(function (f) {
+        var id = inputId(f);
+        if (f.type === 'boolean') {
+          var wrap = el('label', 'settings-check-row' + (f.key === 'online-mode' ? ' danger-check' : ''));
+          var cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.id = id;
+          cb.checked = String(f.value).toLowerCase() === 'true';
+          var span = document.createElement('span');
+          var b = document.createElement('b');
+          b.textContent = f.label;
+          if (f.restartRequired) {
+            b.appendChild(document.createTextNode(' '));
+            b.appendChild(el('span', 'badge warn', '重启生效'));
+          }
+          var small = document.createElement('small');
+          small.textContent = f.description || '';
+          span.appendChild(b); span.appendChild(small);
+          wrap.appendChild(cb); wrap.appendChild(span);
+          grid.appendChild(wrap);
+          return;
+        }
+        var label = el('label', 'field');
+        var lspan = el('span', 'label');
+        lspan.appendChild(document.createTextNode(f.label));
+        if (f.restartRequired) {
+          lspan.appendChild(document.createTextNode(' '));
+          lspan.appendChild(el('span', 'badge warn', '重启生效'));
+        }
+        label.appendChild(lspan);
+        var ctl;
+        if (f.type === 'enum') {
+          ctl = document.createElement('select');
+          (f.options || []).forEach(function (op) {
+            var opt = document.createElement('option');
+            opt.value = op; opt.textContent = op;
+            ctl.appendChild(opt);
+          });
+          ctl.value = String(f.value);
+        } else if (f.type === 'int') {
+          ctl = document.createElement('input');
+          ctl.type = 'number';
+          ctl.min = f.min; ctl.max = f.max; ctl.step = 1;
+          ctl.value = f.value;
+        } else {
+          ctl = document.createElement('input');
+          ctl.type = 'text';
+          ctl.maxLength = f.max || 512;
+          ctl.value = f.value;
+        }
+        ctl.id = id;
+        label.appendChild(ctl);
+        var small = el('small', 'field-desc', f.description || '');
+        label.appendChild(small);
+        grid.appendChild(label);
+      });
+      sec.appendChild(grid);
+      root.appendChild(sec);
+    });
+    $('#serverMsg').textContent = '共 ' + fields.length + ' 项 · 配置文件：server.properties';
+  }
+
+  function fill(data) {
+    fields = (data && data.fields) || [];
+    renderFields();
+    if (data && data.message) $('#serverMsg').textContent = data.message;
+  }
+
+  async function load(notify) {
+    try {
+      var data = await KXC.api('/api/server-properties');
+      fill(data);
+      if (notify) KXC.toast('服务器配置已重新读取');
+    } catch (e) {
+      if (e.message === 'unauthorized') return;
+      $('#serverMsg').textContent = '读取失败：' + e.message;
+      if (notify) KXC.toast('读取失败：' + e.message);
+    }
+  }
+
+  $('#serverReloadBtn').addEventListener('click', function () { load(true); });
+  $('#serverSaveBtn').addEventListener('click', async function () {
+    var values = {};
+    fields.forEach(function (f) {
+      var node = document.getElementById(inputId(f));
+      if (!node) return;
+      if (f.type === 'boolean') values[f.key] = !!node.checked;
+      else if (f.type === 'int') values[f.key] = node.value;
+      else values[f.key] = node.value;
+    });
+    var risky = fields.some(function (f) {
+      var node = document.getElementById(inputId(f));
+      if (!node) return false;
+      var now = f.type === 'boolean' ? String(!!node.checked) : String(node.value);
+      return (f.key === 'online-mode' && String(f.value).toLowerCase() === 'true' && now === 'false')
+        || (f.key === 'level-name' && now !== f.value)
+        || (f.key === 'server-port' && now !== f.value)
+        || (f.key === 'hardcore' && String(f.value).toLowerCase() === 'false' && now === 'true');
+    });
+    if (risky && !window.confirm('你正在修改正版验证 / 世界名称 / 服务器端口 / 极限模式等高风险配置，错误修改可能导致无法进入服务器或存档不符。确定保存？')) {
+      return;
+    }
+    var btn = this;
+    btn.disabled = true;
+    try {
+      var data = await KXC.api('/api/server-properties', { method: 'POST', body: JSON.stringify({ values: values }) });
+      fill(data);
+      KXC.toast('服务器配置已保存');
+    } catch (e) {
+      if (e.message !== 'unauthorized') {
+        $('#serverMsg').textContent = '保存失败：' + e.message;
+        KXC.toast('保存失败：' + e.message);
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  KXC.boot(async function () {
+    await load(false);
+  });
+})();
+</script>
+</body>
+</html>

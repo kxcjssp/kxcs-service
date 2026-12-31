@@ -6,6 +6,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.yanchi.playerlatency.config.LatencyConfig;
+import com.yanchi.playerlatency.config.ServerPropertiesManager;
 import com.yanchi.playerlatency.console.ConsoleService;
 import com.yanchi.playerlatency.core.LatencyService;
 import com.yanchi.playerlatency.core.PlayerEntry;
@@ -111,6 +112,15 @@ public final class WebUi {
             }
             if (path.equals("/api/items") && "GET".equals(req.method)) {
                 return HttpResponse.json(200, itemsJson());
+            }
+            if (path.equals("/api/server-properties")) {
+                if ("GET".equals(req.method)) {
+                    return HttpResponse.json(200, serverPropertiesJson(svc));
+                }
+                if ("POST".equals(req.method)) {
+                    return saveServerProperties(svc, req);
+                }
+                return HttpResponse.json(405, HttpCodec.errorJson("方法不允许"));
             }
             if (path.equals("/api/settings")) {
                 if ("GET".equals(req.method)) {
@@ -250,7 +260,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.3.5");
+        root.addProperty("version", "0.3.6");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -910,11 +920,71 @@ public final class WebUi {
         return false;
     }
 
+    private static String serverPropertiesJson(LatencyService svc) {
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("file", "server.properties");
+        JsonArray fields = new JsonArray();
+        for (ServerPropertiesManager.Field f : svc.serverProperties().list()) {
+            JsonObject fo = new JsonObject();
+            fo.addProperty("key", f.key());
+            fo.addProperty("label", f.label());
+            fo.addProperty("group", f.group());
+            fo.addProperty("type", f.type());
+            fo.addProperty("value", f.value());
+            fo.addProperty("defaultValue", f.defaultValue());
+            fo.addProperty("min", f.min());
+            fo.addProperty("max", f.max());
+            fo.addProperty("restartRequired", f.restartRequired());
+            fo.addProperty("description", f.description());
+            if (f.options() != null && !f.options().isEmpty()) {
+                JsonArray opts = new JsonArray();
+                for (String op : f.options()) {
+                    opts.add(op);
+                }
+                fo.add("options", opts);
+            }
+            fields.add(fo);
+        }
+        root.add("fields", fields);
+        return root.toString();
+    }
+
+    private static HttpResponse saveServerProperties(LatencyService svc, HttpRequest req) {
+        if (!svc.configs().isConsoleAllowRemote() && !isLoopback(req.remoteAddress)) {
+            return HttpResponse.json(403, HttpCodec.errorJson("服务器配置默认仅允许本机访问（consoleAllowRemote=false）"));
+        }
+        JsonObject o = parseJsonObject(req);
+        if (!o.has("values") || o.get("values").isJsonNull() || !o.get("values").isJsonObject()) {
+            return HttpResponse.json(400, HttpCodec.errorJson("缺少 values 对象"));
+        }
+        Map<String, String> updates = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("values").entrySet()) {
+            JsonElement el = e.getValue();
+            if (el == null || el.isJsonNull()) {
+                updates.put(e.getKey(), "");
+            } else if (el.isJsonPrimitive()) {
+                updates.put(e.getKey(), el.getAsJsonPrimitive().isBoolean()
+                        ? String.valueOf(el.getAsBoolean()) : el.getAsString());
+            } else {
+                return HttpResponse.json(400, HttpCodec.errorJson("配置项 " + e.getKey() + " 的值格式错误"));
+            }
+        }
+        try {
+            svc.serverProperties().apply(updates);
+        } catch (IOException | IllegalArgumentException e) {
+            return HttpResponse.json(400, HttpCodec.errorJson(e.getMessage() == null ? "保存服务器配置失败" : e.getMessage()));
+        }
+        JsonObject out = JsonParser.parseString(serverPropertiesJson(svc)).getAsJsonObject();
+        out.addProperty("message", "已保存到 server.properties（已生成备份），重启服务端后生效");
+        return HttpResponse.json(200, out.toString());
+    }
+
     private static String settingsJson(LatencyService svc) {
         LatencyConfig cfg = svc.configs().snapshot();
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.3.5");
+        root.addProperty("version", "0.3.6");
         root.addProperty("enabled", cfg.enabled);
         root.addProperty("defaultMode", cfg.defaultMode == null ? LatencyMode.BOTH.name() : cfg.defaultMode.name());
         root.addProperty("maxDelayMs", cfg.maxDelayMs);
@@ -1263,6 +1333,9 @@ public final class WebUi {
             case "/settings":
             case "/settings.html":
                 return "settings.html";
+            case "/server":
+            case "/server.html":
+                return "server.html";
             default:
                 return null;
         }
