@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>本模组设置 · KXC's service 控制台</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>KXC's service 控制台</h1>
+      <p class="sub" id="serverInfo">与游戏共用端口 · 正在读取状态…</p>
+    </div>
+    <div class="top-actions">
+      <button id="refreshBtn" hidden>刷新</button>
+      <button id="reloadBtn" hidden>重载配置</button>
+      <button id="logoutBtn" hidden>更换令牌</button>
+    </div>
+  </header>
+  <nav class="pages">
+    <a href="/">状态</a>
+    <a href="/latency">延迟管理</a>
+    <a href="/players">玩家操作</a>
+    <a href="/permissions">权限管理</a>
+    <a href="/game">游戏配置</a>
+    <a href="/console">服务端终端</a>
+    <a href="/mods">模组管理</a>
+    <a href="/settings" class="active">本模组设置</a>
+  </nav>
+  <section id="authPanel" class="card">
+    <h2>输入访问令牌</h2>
+    <p>令牌在服务器启动日志里打印，也可在 config/player-latency.json 的 webToken 查看。</p>
+    <div class="auth-row">
+      <input id="tokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="webToken">
+      <button id="connectBtn" class="primary">连接</button>
+    </div>
+    <div class="msg" id="authMsg"></div>
+  </section>
+  <main id="app" hidden>
+    <section class="card settings-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">本模组设置 <span class="hot-badge">保存后立即生效</span></div>
+          <div class="panel-desc">修改 KXC's service 的运行配置，保存后写入 <span class="mono">config/player-latency.json</span> 并立即重载；<span class="mono">webToken</span> / <span class="mono">consoleToken</span> 不在此页面展示或修改。</div>
+        </div>
+        <div class="btn-row">
+          <button id="settingsReloadBtn" type="button">重新读取</button>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <div class="settings-group-title">延迟功能</div>
+        <div class="settings-grid">
+          <label class="settings-check-row">
+            <input id="cfgEnabled" type="checkbox">
+            <span><b>启用延迟功能</b><small>关闭后所有玩家的真实延迟与显示 ping 覆盖停止生效</small></span>
+          </label>
+          <label class="field">
+            <span class="label">新配置默认模式</span>
+            <select id="cfgDefaultMode">
+              <option value="REAL">REAL · 仅真实延迟</option>
+              <option value="DISPLAY">DISPLAY · 仅显示 ping</option>
+              <option value="BOTH">BOTH · 真实 + 显示</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="label">最大延迟（毫秒，1 ~ 600000）</span>
+            <input id="cfgMaxDelayMs" type="number" min="1" max="600000" step="1">
+          </label>
+          <label class="field">
+            <span class="label">最大抖动（毫秒，0 ~ 600000）</span>
+            <input id="cfgMaxJitterMs" type="number" min="0" max="600000" step="1">
+          </label>
+          <label class="field">
+            <span class="label">最大显示 ping（1 ~ 9999999）</span>
+            <input id="cfgMaxDisplayPingMs" type="number" min="1" max="9999999" step="1">
+          </label>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <div class="settings-group-title">Web 控制台与终端</div>
+        <div class="settings-grid">
+          <label class="settings-check-row danger-check">
+            <input id="cfgWebEnabled" type="checkbox">
+            <span><b>启用 Web 控制台</b><small>关闭后网页控制台将无法访问（包括本页面），恢复需手动编辑配置文件</small></span>
+          </label>
+          <label class="settings-check-row">
+            <input id="cfgConsoleEnabled" type="checkbox">
+            <span><b>启用网页服务端终端</b><small>控制玩家操作、权限管理、模组管理与 /console 终端是否可用</small></span>
+          </label>
+          <label class="settings-check-row">
+            <input id="cfgConsoleAllowRemote" type="checkbox">
+            <span><b>允许非本机远程管理</b><small>关闭时终端、玩家操作、权限管理、模组管理、设置保存与本页面仅允许 127.0.0.1 访问</small></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="settings-group experimental-group">
+        <div class="settings-group-title">实验性功能</div>
+        <div class="settings-grid">
+          <label class="settings-check-row exp-check">
+            <input id="cfgExperimentalFeatures" type="checkbox">
+            <span><b>开启实验性功能</b><small>允许在「模组管理」页面浏览并编辑 config/ 下的模组配置文件（方案 C）。保存前自动备份到 config/.kxcs-backups/，但错误修改仍可能导致模组启动失败，请谨慎使用。</small></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="settings-save-row">
+        <span class="settings-msg" id="settingsMsg"></span>
+        <button id="settingsSaveBtn" class="primary" type="button">保存设置</button>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = KXC.$;
+  var current = null;
+
+  function fill(data) {
+    current = data;
+    $('#cfgEnabled').checked = !!data.enabled;
+    $('#cfgDefaultMode').value = data.defaultMode || 'BOTH';
+    $('#cfgMaxDelayMs').value = data.maxDelayMs;
+    $('#cfgMaxJitterMs').value = data.maxJitterMs;
+    $('#cfgMaxDisplayPingMs').value = data.maxDisplayPingMs;
+    $('#cfgWebEnabled').checked = !!data.webEnabled;
+    $('#cfgConsoleEnabled').checked = !!data.consoleEnabled;
+    $('#cfgConsoleAllowRemote').checked = !!data.consoleAllowRemote;
+    $('#cfgExperimentalFeatures').checked = !!data.experimentalFeatures;
+    $('#settingsMsg').textContent = '当前版本 ' + (data.version || '') + ' · 配置文件：' + (data.configFile || 'config/player-latency.json');
+  }
+
+  async function loadSettings(notify) {
+    try {
+      var data = await KXC.api('/api/settings');
+      fill(data);
+      if (notify) KXC.toast('设置已重新读取');
+    } catch (e) {
+      if (e.message === 'unauthorized') return;
+      $('#settingsMsg').textContent = '读取设置失败：' + e.message;
+      if (notify) KXC.toast('读取失败：' + e.message);
+    }
+  }
+
+  $('#settingsReloadBtn').addEventListener('click', function () { loadSettings(true); });
+  $('#settingsSaveBtn').addEventListener('click', async function () {
+    var payload = {
+      enabled: $('#cfgEnabled').checked,
+      defaultMode: $('#cfgDefaultMode').value,
+      maxDelayMs: Math.floor(Number($('#cfgMaxDelayMs').value)),
+      maxJitterMs: Math.floor(Number($('#cfgMaxJitterMs').value)),
+      maxDisplayPingMs: Math.floor(Number($('#cfgMaxDisplayPingMs').value)),
+      webEnabled: $('#cfgWebEnabled').checked,
+      consoleEnabled: $('#cfgConsoleEnabled').checked,
+      consoleAllowRemote: $('#cfgConsoleAllowRemote').checked,
+      experimentalFeatures: $('#cfgExperimentalFeatures').checked
+    };
+    if (current && current.webEnabled && !payload.webEnabled) {
+      if (!window.confirm('关闭 Web 控制台后，本页面也将无法访问，需要手动编辑 config/player-latency.json 才能恢复。确定继续？')) {
+        $('#cfgWebEnabled').checked = true;
+        return;
+      }
+    }
+    var btn = this;
+    btn.disabled = true;
+    try {
+      var data = await KXC.api('/api/settings', { method: 'POST', body: JSON.stringify(payload) });
+      fill(data);
+      $('#settingsMsg').textContent = data.message || '设置已保存并生效';
+      KXC.toast('设置已保存');
+    } catch (e) {
+      if (e.message !== 'unauthorized') {
+        $('#settingsMsg').textContent = '保存失败：' + e.message;
+        KXC.toast('保存失败：' + e.message);
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  KXC.boot(async function (state) {
+    await loadSettings(false);
+  });
+})();
+</script>
+</body>
+</html>

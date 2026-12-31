@@ -12,7 +12,8 @@ import java.util.Map;
  */
 public final class HttpParser {
     public static final int MAX_HEADER = 32 * 1024;
-    public static final int MAX_BODY = 64 * 1024;
+    /** 允许上传模组 jar（最大 32 MB）；普通接口仍只处理很小的 JSON */
+    public static final int MAX_BODY = 32 * 1024 * 1024;
 
     public record ParseResult(HttpRequest request, int errorStatus, String errorMessage, boolean incomplete) {
         static ParseResult waitMore() {

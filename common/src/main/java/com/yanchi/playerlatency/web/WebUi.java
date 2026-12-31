@@ -11,6 +11,7 @@ import com.yanchi.playerlatency.core.LatencyService;
 import com.yanchi.playerlatency.core.PlayerEntry;
 import com.yanchi.playerlatency.game.GameRulesService;
 import com.yanchi.playerlatency.game.ItemCatalog;
+import com.yanchi.playerlatency.mod.ModService;
 import com.yanchi.playerlatency.model.LatencyMode;
 import com.yanchi.playerlatency.model.PlayerProfile;
 import com.yanchi.playerlatency.permission.CommandDescriptions;
@@ -18,6 +19,7 @@ import com.yanchi.playerlatency.permission.CommandPermissionGate;
 import com.yanchi.playerlatency.permission.PermissionService;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
@@ -25,6 +27,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -108,6 +111,18 @@ public final class WebUi {
             }
             if (path.equals("/api/items") && "GET".equals(req.method)) {
                 return HttpResponse.json(200, itemsJson());
+            }
+            if (path.equals("/api/settings")) {
+                if ("GET".equals(req.method)) {
+                    return HttpResponse.json(200, settingsJson(svc));
+                }
+                if ("POST".equals(req.method)) {
+                    return saveSettings(svc, req);
+                }
+                return HttpResponse.json(405, HttpCodec.errorJson("方法不允许"));
+            }
+            if (path.equals("/api/mods") || path.startsWith("/api/mods/")) {
+                return handleMods(svc, req, path);
             }
             if (path.equals("/api/permissions") || path.startsWith("/api/permissions/")) {
                 return handlePermissions(svc, req, path);
@@ -237,7 +252,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.3.2");
+        root.addProperty("version", "0.3.3");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -250,6 +265,7 @@ public final class WebUi {
         c.addProperty("webEnabled", cfg.webEnabled);
         c.addProperty("consoleEnabled", cfg.consoleEnabled);
         c.addProperty("consoleAllowRemote", cfg.consoleAllowRemote);
+        c.addProperty("experimentalFeatures", cfg.experimentalFeatures);
         root.add("config", c);
 
         JsonArray arr = new JsonArray();
@@ -896,6 +912,216 @@ public final class WebUi {
         return false;
     }
 
+    private static String settingsJson(LatencyService svc) {
+        LatencyConfig cfg = svc.configs().snapshot();
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("version", "0.3.3");
+        root.addProperty("enabled", cfg.enabled);
+        root.addProperty("defaultMode", cfg.defaultMode == null ? LatencyMode.BOTH.name() : cfg.defaultMode.name());
+        root.addProperty("maxDelayMs", cfg.maxDelayMs);
+        root.addProperty("maxJitterMs", cfg.maxJitterMs);
+        root.addProperty("maxDisplayPingMs", cfg.maxDisplayPingMs);
+        root.addProperty("webEnabled", cfg.webEnabled);
+        root.addProperty("consoleEnabled", cfg.consoleEnabled);
+        root.addProperty("consoleAllowRemote", cfg.consoleAllowRemote);
+        root.addProperty("experimentalFeatures", cfg.experimentalFeatures);
+        root.addProperty("configFile", "config/player-latency.json");
+        return root.toString();
+    }
+
+    private static HttpResponse saveSettings(LatencyService svc, HttpRequest req) {
+        if (!svc.configs().isConsoleAllowRemote() && !isLoopback(req.remoteAddress)) {
+            return HttpResponse.json(403, HttpCodec.errorJson("模组设置默认仅允许本机访问（consoleAllowRemote=false）"));
+        }
+        JsonObject o = parseJsonObject(req);
+        LatencyConfig snap = svc.configs().snapshot();
+        snap.enabled = boolField(o, "enabled", snap.enabled);
+        snap.webEnabled = boolField(o, "webEnabled", snap.webEnabled);
+        snap.consoleEnabled = boolField(o, "consoleEnabled", snap.consoleEnabled);
+        snap.consoleAllowRemote = boolField(o, "consoleAllowRemote", snap.consoleAllowRemote);
+        snap.experimentalFeatures = boolField(o, "experimentalFeatures", snap.experimentalFeatures);
+        String modeRaw = o.has("defaultMode") ? str(o, "defaultMode")
+                : (snap.defaultMode == null ? LatencyMode.BOTH.name() : snap.defaultMode.name());
+        LatencyMode mode;
+        try {
+            mode = LatencyMode.valueOf(modeRaw == null ? "BOTH" : modeRaw.trim().toUpperCase(Locale.ROOT));
+        } catch (Exception e) {
+            return HttpResponse.json(400, HttpCodec.errorJson("defaultMode 不合法（REAL / DISPLAY / BOTH）"));
+        }
+        snap.defaultMode = mode;
+        snap.maxDelayMs = intField(o, "maxDelayMs", snap.maxDelayMs, 1, 600000);
+        snap.maxJitterMs = intField(o, "maxJitterMs", snap.maxJitterMs, 0, 600000);
+        snap.maxDisplayPingMs = intField(o, "maxDisplayPingMs", snap.maxDisplayPingMs, 1, 9999999);
+        svc.configs().applySettings(snap);
+        svc.reloadConfig();
+        JsonObject out = JsonParser.parseString(settingsJson(svc)).getAsJsonObject();
+        out.addProperty("message", "设置已保存并生效（令牌字段未在此页面修改）");
+        return HttpResponse.json(200, out.toString());
+    }
+
+    private static JsonObject parseJsonObject(HttpRequest req) {
+        try {
+            JsonElement el = JsonParser.parseString(new String(req.body, StandardCharsets.UTF_8));
+            if (!el.isJsonObject()) {
+                throw new IllegalArgumentException("请求体必须是 JSON 对象");
+            }
+            return el.getAsJsonObject();
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("JSON 格式错误");
+        }
+    }
+
+    private static boolean boolField(JsonObject o, String key, boolean def) {
+        if (!o.has(key) || o.get(key).isJsonNull()) {
+            return def;
+        }
+        JsonElement el = o.get(key);
+        if (el.isJsonPrimitive() && el.getAsJsonPrimitive().isBoolean()) {
+            return el.getAsBoolean();
+        }
+        throw new IllegalArgumentException(key + " 必须是布尔值");
+    }
+
+    private static boolean requiredBool(JsonObject o, String key) {
+        if (!o.has(key) || o.get(key).isJsonNull() || !o.get(key).isJsonPrimitive()
+                || !o.get(key).getAsJsonPrimitive().isBoolean()) {
+            throw new IllegalArgumentException(key + " 必须是布尔值");
+        }
+        return o.get(key).getAsBoolean();
+    }
+
+    private static int intField(JsonObject o, String key, int def, int min, int max) {
+        if (!o.has(key) || o.get(key).isJsonNull()) {
+            return def;
+        }
+        Integer v = intOrNull(o, key);
+        if (v == null || v < min || v > max) {
+            throw new IllegalArgumentException(key + " 不合法（" + min + " ~ " + max + "）");
+        }
+        return v;
+    }
+
+    private static HttpResponse handleMods(LatencyService svc, HttpRequest req, String path) {
+        if (!svc.configs().isConsoleAllowRemote() && !isLoopback(req.remoteAddress)) {
+            return HttpResponse.json(403, HttpCodec.errorJson("模组管理默认仅允许本机访问（consoleAllowRemote=false）"));
+        }
+        ModService ms = svc.mods();
+        try {
+            if (path.equals("/api/mods") && "GET".equals(req.method)) {
+                return HttpResponse.json(200, modsJson(svc));
+            }
+            if (path.equals("/api/mods/toggle") && "POST".equals(req.method)) {
+                JsonObject o = parseJsonObject(req);
+                String file = str(o, "file");
+                boolean enabled = requiredBool(o, "enabled");
+                return actionResult(ms.toggle(file, enabled));
+            }
+            if (path.equals("/api/mods/delete") && "POST".equals(req.method)) {
+                JsonObject o = parseJsonObject(req);
+                return actionResult(ms.delete(str(o, "file")));
+            }
+            if (path.equals("/api/mods/upload") && "POST".equals(req.method)) {
+                String name = req.param("name");
+                if (name == null || name.isBlank()) {
+                    name = req.header("x-file-name");
+                }
+                return actionResult(ms.upload(name, req.body));
+            }
+            if (path.equals("/api/mods/config-files") && "GET".equals(req.method)) {
+                if (!svc.configs().isExperimentalEnabled()) {
+                    return experimentalLocked();
+                }
+                JsonObject root = new JsonObject();
+                root.addProperty("ok", true);
+                JsonArray arr = new JsonArray();
+                for (ModService.ConfigFileEntry e : ms.listConfigFiles()) {
+                    JsonObject fo = new JsonObject();
+                    fo.addProperty("path", e.path());
+                    fo.addProperty("size", e.size());
+                    fo.addProperty("modifiedAt", e.modifiedAt());
+                    arr.add(fo);
+                }
+                root.addProperty("count", arr.size());
+                root.add("files", arr);
+                return HttpResponse.json(200, root.toString());
+            }
+            if (path.equals("/api/mods/config")) {
+                if (!svc.configs().isExperimentalEnabled()) {
+                    return experimentalLocked();
+                }
+                if ("GET".equals(req.method)) {
+                    String file = req.param("file");
+                    String content = ms.readConfigFile(file);
+                    JsonObject root = new JsonObject();
+                    root.addProperty("ok", true);
+                    root.addProperty("file", file);
+                    root.addProperty("content", content);
+                    return HttpResponse.json(200, root.toString());
+                }
+                if ("POST".equals(req.method)) {
+                    JsonObject o = parseJsonObject(req);
+                    String file = str(o, "file");
+                    if (!o.has("content") || o.get("content").isJsonNull() || !o.get("content").isJsonPrimitive()) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("缺少 content"));
+                    }
+                    return actionResult(ms.writeConfigFile(file, o.get("content").getAsString()));
+                }
+                return HttpResponse.json(405, HttpCodec.errorJson("方法不允许"));
+            }
+            return HttpResponse.json(404, HttpCodec.errorJson("未知接口"));
+        } catch (IOException | IllegalArgumentException e) {
+            return HttpResponse.json(400, HttpCodec.errorJson(e.getMessage() == null ? "模组操作失败" : e.getMessage()));
+        } catch (RuntimeException e) {
+            return HttpResponse.json(400, HttpCodec.errorJson("模组操作失败: " + e.getMessage()));
+        }
+    }
+
+    private static HttpResponse experimentalLocked() {
+        return HttpResponse.json(403, HttpCodec.errorJson(
+                "实验性功能未开启：请先在「本模组设置」页面开启「实验性功能」开关"));
+    }
+
+    private static HttpResponse actionResult(String message) {
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("message", message);
+        return HttpResponse.json(200, root.toString());
+    }
+
+    private static String modsJson(LatencyService svc) {
+        ModService ms = svc.mods();
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("experimentalFeatures", svc.configs().isExperimentalEnabled());
+        root.addProperty("pendingRestart", ms.pendingRestartCount());
+        root.addProperty("maxUploadBytes", ModService.MAX_UPLOAD_BYTES);
+        root.addProperty("modsDir", "mods");
+        root.addProperty("disabledDir", "mods-disabled");
+        JsonArray arr = new JsonArray();
+        for (ModService.ModEntry e : ms.listMods()) {
+            JsonObject mo = new JsonObject();
+            mo.addProperty("file", e.file());
+            mo.addProperty("enabled", e.enabled());
+            mo.addProperty("loaded", e.loaded());
+            mo.addProperty("pendingRestart", e.pendingRestart());
+            mo.addProperty("self", e.self());
+            mo.addProperty("modId", e.modId());
+            mo.addProperty("name", e.name());
+            mo.addProperty("version", e.version());
+            mo.addProperty("authors", e.authors());
+            mo.addProperty("description", e.description());
+            mo.addProperty("size", e.size());
+            mo.addProperty("modifiedAt", e.modifiedAt());
+            arr.add(mo);
+        }
+        root.addProperty("count", arr.size());
+        root.add("mods", arr);
+        return root.toString();
+    }
+
     private static String itemsJson() {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
@@ -1033,6 +1259,12 @@ public final class WebUi {
             case "/permissions":
             case "/permissions.html":
                 return "permissions.html";
+            case "/mods":
+            case "/mods.html":
+                return "mods.html";
+            case "/settings":
+            case "/settings.html":
+                return "settings.html";
             default:
                 return null;
         }

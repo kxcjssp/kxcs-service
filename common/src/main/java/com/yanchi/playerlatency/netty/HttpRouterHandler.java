@@ -39,6 +39,8 @@ public final class HttpRouterHandler extends ChannelInboundHandlerAdapter {
     private Mode mode = Mode.UNDECIDED;
     private final ByteArrayOutputStream pending = new ByteArrayOutputStream(256);
     private boolean responded;
+    private boolean httpHeadersReady;
+    private int expectedHttpTotal = -1;
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
@@ -90,7 +92,11 @@ public final class HttpRouterHandler extends ChannelInboundHandlerAdapter {
                     if (!responded) {
                         ctx.close();
                     }
-                }, 15, TimeUnit.SECONDS);
+                }, 60, TimeUnit.SECONDS);
+            }
+            if (mode == Mode.HTTP && pending.size() > HttpParser.MAX_HEADER + 4 + HttpParser.MAX_BODY) {
+                send(ctx, HttpCodec.buildResponse(HttpResponse.json(413, HttpCodec.errorJson("请求体过大"))));
+                return;
             }
             processHttp(ctx);
         } catch (Throwable t) {
@@ -167,6 +173,50 @@ public final class HttpRouterHandler extends ChannelInboundHandlerAdapter {
     }
 
     private void processHttp(ChannelHandlerContext ctx) {
+        if (!httpHeadersReady) {
+            byte[] headerData = pending.toByteArray();
+            int headerEnd = indexOfHeaderEnd(headerData);
+            if (headerEnd < 0) {
+                if (headerData.length > HttpParser.MAX_HEADER) {
+                    send(ctx, HttpCodec.buildResponse(HttpResponse.json(431, HttpCodec.errorJson("请求头过大"))));
+                }
+                return;
+            }
+            if (headerEnd > HttpParser.MAX_HEADER) {
+                send(ctx, HttpCodec.buildResponse(HttpResponse.json(431, HttpCodec.errorJson("请求头过大"))));
+                return;
+            }
+            String head = new String(headerData, 0, headerEnd, java.nio.charset.StandardCharsets.ISO_8859_1);
+            long contentLength = 0L;
+            boolean badLength = false;
+            for (String line : head.split("\\r\\n")) {
+                int c = line.indexOf(':');
+                if (c > 0 && line.substring(0, c).trim().equalsIgnoreCase("content-length")) {
+                    try {
+                        contentLength = Long.parseLong(line.substring(c + 1).trim());
+                        if (contentLength < 0) {
+                            badLength = true;
+                        }
+                    } catch (NumberFormatException e) {
+                        badLength = true;
+                    }
+                }
+            }
+            if (badLength || contentLength > HttpParser.MAX_BODY) {
+                HttpParser.ParseResult bad = HttpParser.parse(headerData);
+                if (bad.errorStatus() > 0) {
+                    send(ctx, HttpCodec.buildResponse(HttpResponse.json(bad.errorStatus(), HttpCodec.errorJson(bad.errorMessage()))));
+                } else {
+                    send(ctx, HttpCodec.buildResponse(HttpResponse.json(413, HttpCodec.errorJson("请求体过大"))));
+                }
+                return;
+            }
+            expectedHttpTotal = headerEnd + 4 + (int) contentLength;
+            httpHeadersReady = true;
+            if (pending.size() < expectedHttpTotal) {
+                return;
+            }
+        }
         HttpParser.ParseResult pr = HttpParser.parse(pending.toByteArray());
         if (pr.incomplete()) {
             return;
@@ -188,6 +238,15 @@ public final class HttpRouterHandler extends ChannelInboundHandlerAdapter {
             resp = HttpResponse.json(500, HttpCodec.errorJson("服务器内部错误: " + t.getClass().getSimpleName()));
         }
         send(ctx, HttpCodec.buildResponse(resp));
+    }
+
+    private static int indexOfHeaderEnd(byte[] data) {
+        for (int i = 0; i + 3 < data.length; i++) {
+            if (data[i] == '\r' && data[i + 1] == '\n' && data[i + 2] == '\r' && data[i + 3] == '\n') {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static String remoteHost(ChannelHandlerContext ctx) {

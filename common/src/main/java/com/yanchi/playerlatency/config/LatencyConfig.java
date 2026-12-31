@@ -23,6 +23,8 @@ public final class LatencyConfig {
     public String consoleToken = "";
     /** 终端是否允许非本机地址访问；默认仅本机回环 */
     public boolean consoleAllowRemote = false;
+    /** 实验性功能开关：开启后允许在模组管理页编辑 config/ 下的模组配置文件（方案 C） */
+    public boolean experimentalFeatures = false;
     /** key 为玩家 UUID 字符串 */
     public Map<String, PlayerProfile> profiles = new LinkedHashMap<>();
 
@@ -39,6 +41,7 @@ public final class LatencyConfig {
         c.consoleEnabled = consoleEnabled;
         c.consoleToken = consoleToken;
         c.consoleAllowRemote = consoleAllowRemote;
+        c.experimentalFeatures = experimentalFeatures;
         c.profiles = new LinkedHashMap<>();
         if (profiles != null) {
             for (Map.Entry<String, PlayerProfile> e : profiles.entrySet()) {

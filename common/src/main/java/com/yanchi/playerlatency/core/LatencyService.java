@@ -4,6 +4,7 @@ import com.yanchi.playerlatency.config.ConfigManager;
 import com.yanchi.playerlatency.config.LatencyConfig;
 import com.yanchi.playerlatency.console.ConsoleService;
 import com.yanchi.playerlatency.game.GameRulesService;
+import com.yanchi.playerlatency.mod.ModService;
 import com.yanchi.playerlatency.model.LatencyMode;
 import com.yanchi.playerlatency.model.PlayerProfile;
 import com.yanchi.playerlatency.netty.LatencyChannelHandler;
@@ -41,6 +42,7 @@ public final class LatencyService {
     private ConsoleService console;
     private final PermissionService permissions;
     private final CommandPermissionGate permissionGate;
+    private final ModService mods;
 
     private LatencyService(Platform platform) {
         this.platform = platform;
@@ -48,6 +50,7 @@ public final class LatencyService {
         this.gameRules = new GameRulesService(platform);
         this.permissions = new PermissionService(platform);
         this.permissionGate = new CommandPermissionGate(platform, permissions);
+        this.mods = new ModService(platform, configs);
         this.permissions.setChangeListener(() -> platform.executeOnServerThread(() -> {
             for (PlayerSession s : sessions.values()) {
                 platform.resendCommands(s.uuid);
@@ -149,6 +152,10 @@ public final class LatencyService {
 
     public CommandPermissionGate permissionGate() {
         return permissionGate;
+    }
+
+    public ModService mods() {
+        return mods;
     }
 
     /** 服务器启动后（全部模组命令注册完成）扫描并接管命令树的权限判定 */

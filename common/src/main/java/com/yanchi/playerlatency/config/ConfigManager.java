@@ -106,6 +106,21 @@ public final class ConfigManager {
         return config.consoleToken == null ? "" : config.consoleToken;
     }
 
+    public synchronized boolean isExperimentalEnabled() {
+        return config.experimentalFeatures;
+    }
+
+    /** 用设置页提交后的配置覆盖当前配置并落盘（保留令牌等未在页面展示的字段） */
+    public synchronized void applySettings(LatencyConfig updated) {
+        if (updated == null) {
+            return;
+        }
+        LatencyConfig next = updated.copy();
+        next.normalize();
+        config = next;
+        save();
+    }
+
     public synchronized PlayerProfile getProfileCopy(UUID uuid) {
         if (uuid == null) {
             return null;

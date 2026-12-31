@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>模组管理 · KXC's service 控制台</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>KXC's service 控制台</h1>
+      <p class="sub" id="serverInfo">与游戏共用端口 · 正在读取状态…</p>
+    </div>
+    <div class="top-actions">
+      <button id="refreshBtn" hidden>刷新</button>
+      <button id="reloadBtn" hidden>重载配置</button>
+      <button id="logoutBtn" hidden>更换令牌</button>
+    </div>
+  </header>
+  <nav class="pages">
+    <a href="/">状态</a>
+    <a href="/latency">延迟管理</a>
+    <a href="/players">玩家操作</a>
+    <a href="/permissions">权限管理</a>
+    <a href="/game">游戏配置</a>
+    <a href="/console">服务端终端</a>
+    <a href="/mods" class="active">模组管理</a>
+    <a href="/settings">本模组设置</a>
+  </nav>
+  <section id="authPanel" class="card">
+    <h2>输入访问令牌</h2>
+    <p>令牌在服务器启动日志里打印，也可在 config/player-latency.json 的 webToken 查看。</p>
+    <div class="auth-row">
+      <input id="tokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="webToken">
+      <button id="connectBtn" class="primary">连接</button>
+    </div>
+    <div class="msg" id="authMsg"></div>
+  </section>
+  <main id="app" hidden>
+    <section class="card mod-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">模组管理 <span class="hot-badge">变更需重启</span></div>
+          <div class="panel-desc">管理服务端 mods/ 与 mods-disabled/ 下的模组 jar。Minecraft 不支持运行时热加载或卸载，启用/禁用、上传、删除需重启服务端后生效；KXC's service 自身不可禁用或删除。</div>
+        </div>
+        <div class="btn-row">
+          <button id="modsRefreshBtn" type="button">刷新列表</button>
+        </div>
+      </div>
+      <div class="mod-status-bar">
+        <span class="badge" id="modsSummary">正在读取…</span>
+        <span class="mod-pending" id="modsPending"></span>
+      </div>
+      <div class="mod-toolbar">
+        <label class="field mod-search-field">
+          <span class="label">搜索模组</span>
+          <input id="modSearch" type="text" placeholder="名称 / 模组 ID / 文件名" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field mod-upload-field">
+          <span class="label" id="modUploadLabel">上传模组 jar（最大 32 MB）</span>
+          <input id="modFile" type="file" accept=".jar">
+        </label>
+        <div class="btn-row mod-upload-btn-row">
+          <button id="modUploadBtn" class="primary" type="button">上传并安装</button>
+        </div>
+      </div>
+      <div class="mod-list" id="modList"></div>
+    </section>
+
+    <section class="card mod-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">模组配置编辑 <span class="hot-badge exp-badge">实验性功能</span></div>
+          <div class="panel-desc">读取并编辑 config/ 下模组配置文件（.json / .toml / .properties 等）。保存前会自动备份到 config/.kxcs-backups/；配置通常需要重启对应模组或服务端后生效。本模组自身配置文件不在此处展示。</div>
+        </div>
+      </div>
+      <div id="configLocked" class="mod-config-locked" hidden>
+        实验性功能未开启。请前往 <a href="/settings">本模组设置</a> 开启「实验性功能」开关后再使用配置编辑。
+      </div>
+      <div id="configEditorWrap" hidden>
+        <div class="mod-config-toolbar">
+          <label class="field mod-config-file-field">
+            <span class="label">配置文件</span>
+            <select id="configFileSelect"></select>
+          </label>
+          <div class="btn-row">
+            <button id="configReloadBtn" type="button">重新读取</button>
+            <button id="configSaveBtn" class="primary" type="button">保存配置</button>
+          </div>
+        </div>
+        <textarea id="configEditor" class="config-editor" spellcheck="false" autocomplete="off" placeholder="选择配置文件后在此编辑…"></textarea>
+        <div class="mod-config-info" id="configInfo"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = KXC.$;
+  var el = KXC.el;
+  var mods = [];
+  var modsInfo = null;
+
+  function fmtSize(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1024 / 1024).toFixed(2) + ' MB';
+  }
+
+  function statusInfo(m) {
+    if (m.enabled) {
+      if (m.loaded) return { text: m.pendingRestart ? '运行中 · 待重启' : '运行中', cls: m.pendingRestart ? 'warn' : 'on' };
+      return { text: '已启用 · 待重启加载', cls: 'warn' };
+    }
+    if (m.loaded) return { text: '已禁用 · 待重启卸载', cls: 'warn' };
+    return { text: '已禁用', cls: 'off' };
+  }
+
+  function renderMods() {
+    var box = $('#modList');
+    box.innerHTML = '';
+    var q = String($('#modSearch').value || '').trim().toLowerCase();
+    var enabled = mods.filter(function (m) { return m.enabled; }).length;
+    var summary = $('#modsSummary');
+    summary.textContent = '共 ' + mods.length + ' 个 · 已启用 ' + enabled + ' · 已禁用 ' + (mods.length - enabled);
+    summary.className = 'badge ' + (modsInfo && modsInfo.pendingRestart > 0 ? 'warn' : 'on');
+    $('#modsPending').textContent = modsInfo && modsInfo.pendingRestart > 0
+      ? '有 ' + modsInfo.pendingRestart + ' 项文件更改，需要重启服务端后生效'
+      : '当前没有待重启的文件更改';
+    var list = mods.filter(function (m) {
+      if (!q) return true;
+      return (String(m.name || '').toLowerCase().indexOf(q) >= 0)
+        || (String(m.modId || '').toLowerCase().indexOf(q) >= 0)
+        || (String(m.file || '').toLowerCase().indexOf(q) >= 0);
+    });
+    if (!list.length) {
+      box.appendChild(el('div', 'empty', q ? '没有匹配的模组' : 'mods/ 与 mods-disabled/ 中暂无可管理的模组 jar'));
+      return;
+    }
+    list.forEach(function (m) {
+      var row = el('div', 'mod-row');
+      var main = el('div', 'mod-main');
+      var title = el('div', 'mod-title');
+      title.appendChild(el('span', 'mod-name', m.name || m.file));
+      if (m.version) title.appendChild(el('span', 'mod-version', 'v' + m.version));
+      if (m.modId) title.appendChild(el('span', 'mod-id', m.modId));
+      var st = statusInfo(m);
+      title.appendChild(el('span', 'badge ' + st.cls, st.text));
+      if (m.self) title.appendChild(el('span', 'badge self-badge', '本模组'));
+      main.appendChild(title);
+      var meta = el('div', 'mod-meta');
+      meta.appendChild(el('span', 'mod-file', m.file));
+      meta.appendChild(el('span', 'mod-meta-item', fmtSize(m.size)));
+      meta.appendChild(el('span', 'mod-meta-item', m.enabled ? '位置：mods/' : '位置：mods-disabled/'));
+      if (m.authors) meta.appendChild(el('span', 'mod-meta-item', '作者：' + m.authors));
+      main.appendChild(meta);
+      if (m.description) {
+        var desc = el('div', 'mod-desc', m.description);
+        main.appendChild(desc);
+      }
+      row.appendChild(main);
+      var actions = el('div', 'mod-actions');
+      var toggleBtn = el('button', m.enabled ? 'danger' : '', m.enabled ? '禁用' : '启用');
+      toggleBtn.type = 'button';
+      toggleBtn.disabled = !!m.self;
+      toggleBtn.addEventListener('click', function () { toggleMod(m); });
+      actions.appendChild(toggleBtn);
+      var delBtn = el('button', 'danger', '删除');
+      delBtn.type = 'button';
+      delBtn.disabled = !!m.self;
+      delBtn.addEventListener('click', function () { deleteMod(m); });
+      actions.appendChild(delBtn);
+      row.appendChild(actions);
+      box.appendChild(row);
+    });
+  }
+
+  async function toggleMod(m) {
+    var enable = !m.enabled;
+    if (!enable && !window.confirm('确定禁用「' + (m.name || m.file) + '」？文件将移动到 mods-disabled/，重启服务端后生效。')) {
+      return;
+    }
+    try {
+      var res = await KXC.api('/api/mods/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ file: m.file, enabled: enable })
+      });
+      KXC.toast(res.message || '已更新');
+      await loadMods();
+    } catch (e) {
+      if (e.message !== 'unauthorized') KXC.toast('操作失败：' + e.message);
+    }
+  }
+
+  async function deleteMod(m) {
+    if (!window.confirm('确定删除模组文件「' + m.file + '」？此操作不可恢复，重启服务端后生效。')) {
+      return;
+    }
+    try {
+      var res = await KXC.api('/api/mods/delete', {
+        method: 'POST',
+        body: JSON.stringify({ file: m.file })
+      });
+      KXC.toast(res.message || '已删除');
+      await loadMods();
+    } catch (e) {
+      if (e.message !== 'unauthorized') KXC.toast('删除失败：' + e.message);
+    }
+  }
+
+  async function uploadMod() {
+    var input = $('#modFile');
+    var f = input.files && input.files[0];
+    if (!f) {
+      KXC.toast('请先选择要上传的 jar 文件');
+      return;
+    }
+    if (!/\.jar$/i.test(f.name)) {
+      KXC.toast('只支持上传 .jar 文件');
+      return;
+    }
+    var max = (modsInfo && modsInfo.maxUploadBytes) || 33554432;
+    if (f.size > max) {
+      KXC.toast('文件过大（最大 ' + Math.floor(max / 1024 / 1024) + ' MB）');
+      return;
+    }
+    var btn = $('#modUploadBtn');
+    btn.disabled = true;
+    try {
+      var res = await fetch('/api/mods/upload?name=' + encodeURIComponent(f.name), {
+        method: 'POST',
+        headers: { 'X-Token': KXC.getToken(), 'Content-Type': 'application/octet-stream' },
+        body: f,
+        cache: 'no-store'
+      });
+      var data = null;
+      try { data = await res.json(); } catch (e) { data = null; }
+      if (res.status === 401) {
+        KXC.toast('令牌无效或已过期');
+        return;
+      }
+      if (!res.ok || (data && data.ok === false)) {
+        throw new Error((data && data.error) || ('HTTP ' + res.status));
+      }
+      input.value = '';
+      KXC.toast(data.message || '上传成功');
+      await loadMods();
+    } catch (e) {
+      KXC.toast('上传失败：' + e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function loadConfigFiles() {
+    if (!modsInfo || !modsInfo.experimentalFeatures) {
+      $('#configLocked').hidden = false;
+      $('#configEditorWrap').hidden = true;
+      return;
+    }
+    $('#configLocked').hidden = true;
+    $('#configEditorWrap').hidden = false;
+    try {
+      var data = await KXC.api('/api/mods/config-files');
+      var files = (data && data.files) || [];
+      var sel = $('#configFileSelect');
+      var prev = sel.value;
+      sel.innerHTML = '';
+      if (!files.length) {
+        var empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = '未找到可编辑的配置文件';
+        sel.appendChild(empty);
+        $('#configEditor').value = '';
+        $('#configInfo').textContent = 'config/ 目录下没有可编辑的文本配置文件。';
+        return;
+      }
+      files.forEach(function (f) {
+        var o = document.createElement('option');
+        o.value = f.path;
+        o.textContent = f.path + '（' + fmtSize(f.size) + '）';
+        sel.appendChild(o);
+      });
+      if (prev && files.some(function (f) { return f.path === prev; })) {
+        sel.value = prev;
+      }
+      await loadConfigContent(sel.value);
+    } catch (e) {
+      if (e.message === 'unauthorized') return;
+      $('#configInfo').textContent = '读取配置列表失败：' + e.message;
+    }
+  }
+
+  async function loadConfigContent(file) {
+    if (!file) return;
+    $('#configInfo').textContent = '正在读取 ' + file + ' …';
+    try {
+      var data = await KXC.api('/api/mods/config?file=' + encodeURIComponent(file));
+      $('#configEditor').value = (data && data.content) || '';
+      $('#configInfo').textContent = '当前文件：' + file;
+    } catch (e) {
+      if (e.message !== 'unauthorized') $('#configInfo').textContent = '读取失败：' + e.message;
+    }
+  }
+
+  async function loadMods() {
+    try {
+      var data = await KXC.api('/api/mods');
+      modsInfo = data;
+      mods = (data && data.mods) || [];
+      if (modsInfo.maxUploadBytes) {
+        $('#modUploadLabel').textContent = '上传模组 jar（最大 ' + Math.floor(modsInfo.maxUploadBytes / 1024 / 1024) + ' MB）';
+      }
+      renderMods();
+      await loadConfigFiles();
+    } catch (e) {
+      if (e.message === 'unauthorized') return;
+      var box = $('#modList');
+      box.innerHTML = '';
+      box.appendChild(el('div', 'empty', '读取模组列表失败: ' + e.message));
+    }
+  }
+
+  $('#modSearch').addEventListener('input', renderMods);
+  $('#modsRefreshBtn').addEventListener('click', function () { loadMods().then(function () { KXC.toast('模组列表已刷新'); }); });
+  $('#modUploadBtn').addEventListener('click', uploadMod);
+  $('#configFileSelect').addEventListener('change', function () { loadConfigContent(this.value); });
+  $('#configReloadBtn').addEventListener('click', function () { loadConfigContent($('#configFileSelect').value); });
+  $('#configSaveBtn').addEventListener('click', async function () {
+    var file = $('#configFileSelect').value;
+    if (!file) {
+      KXC.toast('请先选择配置文件');
+      return;
+    }
+    if (!window.confirm('确定保存配置文件「' + file + '」？保存前会自动备份旧文件，通常需要重启对应模组或服务端后生效。')) {
+      return;
+    }
+    var btn = this;
+    btn.disabled = true;
+    try {
+      var data = await KXC.api('/api/mods/config', {
+        method: 'POST',
+        body: JSON.stringify({ file: file, content: $('#configEditor').value })
+      });
+      KXC.toast(data.message || '已保存');
+      $('#configInfo').textContent = data.message || '已保存';
+    } catch (e) {
+      if (e.message !== 'unauthorized') KXC.toast('保存失败：' + e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  KXC.boot(async function (state) {
+    await loadMods();
+  });
+})();
+</script>
+</body>
+</html>

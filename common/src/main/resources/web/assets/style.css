@@ -266,3 +266,111 @@ details.add summary { cursor: pointer; font-weight: 600; }
 .cmd-desc { color: var(--muted); font-size: 11px; line-height: 1.4; font-weight: 400; }
 .cmd-row { align-items: flex-start; }
 .cmd-rule { margin-top: 1px; }
+
+/* 模组管理与本模组设置页面 */
+.badge.warn { color: #9a6700; background: #fff3cd; }
+.exp-badge { color: #9a6700; background: #fff3cd; }
+@media (prefers-color-scheme: dark) {
+  .badge.warn, .exp-badge { color: #f6c453; background: #3a2e14; }
+}
+.mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+.mod-panel, .settings-panel { margin-bottom: 16px; }
+.mod-status-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 6px 0 12px; }
+.mod-pending { color: var(--muted); font-size: 12px; }
+.mod-toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
+.mod-search-field { flex: 1 1 220px; max-width: 320px; }
+.mod-upload-field { flex: 1 1 260px; max-width: 420px; }
+.mod-upload-field input[type=file] {
+  width: 100%;
+  background: var(--muted-card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+}
+.mod-upload-btn-row { align-items: flex-end; }
+.mod-list { display: flex; flex-direction: column; gap: 8px; }
+.mod-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  background: var(--muted-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.mod-main { flex: 1 1 320px; min-width: 0; }
+.mod-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mod-name { font-size: 14px; font-weight: 650; }
+.mod-version { color: var(--muted); font-size: 12px; }
+.mod-id { color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.self-badge { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.mod-meta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.mod-file { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; word-break: break-all; }
+.mod-meta-item { color: var(--muted); }
+.mod-desc { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.mod-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+.mod-actions button { padding: 6px 12px; }
+.mod-config-locked {
+  background: var(--muted-card);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.mod-config-toolbar { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
+.mod-config-file-field { flex: 1 1 300px; max-width: 520px; }
+.config-editor {
+  width: 100%;
+  min-height: 360px;
+  resize: vertical;
+  background: var(--muted-card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
+  outline: none;
+  white-space: pre;
+  tab-size: 2;
+}
+.config-editor:focus { border-color: var(--accent); }
+.mod-config-info { color: var(--muted); font-size: 12px; margin-top: 6px; min-height: 16px; word-break: break-word; }
+.settings-group {
+  background: var(--muted-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+.settings-group-title { font-size: 13px; font-weight: 650; margin-bottom: 10px; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.settings-check-row {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  cursor: pointer;
+}
+.settings-check-row input[type=checkbox] {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  accent-color: var(--accent);
+  flex: 0 0 auto;
+}
+.settings-check-row span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.settings-check-row b { font-size: 13px; font-weight: 600; }
+.settings-check-row small { color: var(--muted); font-size: 11px; line-height: 1.45; }
+.experimental-group { border-color: color-mix(in srgb, #d97706 40%, var(--border)); }
+.exp-check { border-color: color-mix(in srgb, #d97706 40%, var(--border)); }
+.settings-save-row { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.settings-msg { color: var(--muted); font-size: 12px; margin-right: auto; }
+
