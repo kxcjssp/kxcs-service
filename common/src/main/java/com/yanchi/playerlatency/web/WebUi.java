@@ -260,7 +260,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.3.6");
+        root.addProperty("version", "0.3.7");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -984,7 +984,7 @@ public final class WebUi {
         LatencyConfig cfg = svc.configs().snapshot();
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.3.6");
+        root.addProperty("version", "0.3.7");
         root.addProperty("enabled", cfg.enabled);
         root.addProperty("defaultMode", cfg.defaultMode == null ? LatencyMode.BOTH.name() : cfg.defaultMode.name());
         root.addProperty("maxDelayMs", cfg.maxDelayMs);

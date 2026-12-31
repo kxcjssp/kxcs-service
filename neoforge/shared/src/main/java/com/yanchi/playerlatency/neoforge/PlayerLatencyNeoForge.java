@@ -44,22 +44,54 @@ public class PlayerLatencyNeoForge {
 
     @SubscribeEvent
     public void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer sp) {
+        try {
+            ServerPlayer sp = playerOf(event);
+            if (sp == null) {
+                return;
+            }
             LatencyService svc = LatencyService.peek();
             if (svc != null) {
                 svc.onJoin(sp, sp.getUUID(), sp.getScoreboardName());
             }
+        } catch (Throwable t) {
+            LOGGER.warn("处理玩家登录事件失败: {}", t.toString());
         }
     }
 
     @SubscribeEvent
     public void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer sp) {
+        try {
+            ServerPlayer sp = playerOf(event);
+            if (sp == null) {
+                return;
+            }
             LatencyService svc = LatencyService.peek();
             if (svc != null) {
                 svc.onQuit(sp.getUUID());
             }
+        } catch (Throwable t) {
+            LOGGER.warn("处理玩家退出事件失败: {}", t.toString());
         }
+    }
+
+    /**
+     * NeoForge 26.3 与 26.4 的 PlayerEvent#getEntity() 返回类型不同（Player 与 ServerPlayer），
+     * 直接调用会在另一小版本上触发 NoSuchMethodError；这里用反射按方法名取值并做类型判断。
+     */
+    private static ServerPlayer playerOf(Object event) {
+        if (event == null) {
+            return null;
+        }
+        for (String name : new String[]{"getEntity", "getPlayer"}) {
+            try {
+                Object v = event.getClass().getMethod(name).invoke(event);
+                if (v instanceof ServerPlayer sp) {
+                    return sp;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     @SubscribeEvent
