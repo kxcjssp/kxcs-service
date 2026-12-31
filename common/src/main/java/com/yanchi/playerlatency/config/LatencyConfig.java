@@ -20,7 +20,6 @@ public final class LatencyConfig {
     public String webToken = "";
     /** 网页服务端终端：测试版本默认开启 */
     public boolean consoleEnabled = true;
-    public String consoleToken = "";
     /** 终端是否允许非本机地址访问；默认仅本机回环 */
     public boolean consoleAllowRemote = false;
     /** 实验性功能开关：开启后允许在模组管理页编辑 config/ 下的模组配置文件（方案 C） */
@@ -39,7 +38,6 @@ public final class LatencyConfig {
         c.webEnabled = webEnabled;
         c.webToken = webToken;
         c.consoleEnabled = consoleEnabled;
-        c.consoleToken = consoleToken;
         c.consoleAllowRemote = consoleAllowRemote;
         c.experimentalFeatures = experimentalFeatures;
         c.profiles = new LinkedHashMap<>();
@@ -68,9 +66,6 @@ public final class LatencyConfig {
         }
         if (webToken == null) {
             webToken = "";
-        }
-        if (consoleToken == null) {
-            consoleToken = "";
         }
         if (profiles == null) {
             profiles = new LinkedHashMap<>();

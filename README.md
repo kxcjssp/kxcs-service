@@ -17,7 +17,7 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 - **玩家操作页**：下拉选择在线玩家与参数，快捷执行游戏模式、状态效果、传送、经验等级、给予物品、踢出及治疗/喂饱/击杀/清空背包/OP 等操作。给予物品动态读取服务端已注册的全部物品（包含原版与模组物品），支持输入 ID 或中文名筛选并按命名空间分组，数量可手动输入（1~9999），附魔栏位默认 3 条并可点击“添加附魔”手动扩充（最多 10 条，可逐条移除）并选择等级（支持“自定义…”手动输入，附魔等级与状态效果等级上限均为 255；附魔书写入附魔书词条），并自动适配 1.20.1 NBT、1.20.2~1.21.4 组件及 1.21.5+/26.x 组件语法。
 - **模组管理（`/mods`）**：列出服务端 `mods/` 与 `mods-disabled/` 下的模组 jar，解析 Fabric / Forge / NeoForge 元数据并显示运行状态，支持搜索、启用/禁用（文件移动）、上传安装 jar（最大 32 MB）与删除。Minecraft 不支持运行时热加载/卸载，所有变更在重启服务端后生效，并禁止禁用/删除 KXC's service 自身。配置编辑为实验性功能：需在「本模组设置」页开启「实验性功能」开关（默认关闭），开启后可浏览并编辑 `config/` 下的模组配置文件（`.json` / `.toml` / `.properties` 等，排除本模组自身配置），保存前自动备份到 `config/.kxcs-backups/`，通常需重启对应模组或服务端生效。
 - **本模组设置（`/settings`）**：集中修改 KXC's service 配置（延迟功能开关、默认模式、延迟/抖动/显示 ping 上限、Web 控制台与终端开关、允许远程管理、实验性功能开关），保存后写入 `config/player-latency.json` 并立即重载；令牌字段不在页面展示或修改。
-- **网页服务端终端**：在 Web 页面实时查看服务端日志并执行服务端控制台命令（权限等同服务端控制台）。测试版本默认开启，默认仅允许本机访问；使用页面登录令牌或独立 `consoleToken` 均可访问。
+- **网页服务端终端**：在 Web 页面实时查看服务端日志并执行服务端控制台命令（权限等同服务端控制台）。测试版本默认开启，默认仅允许本机访问；使用页面登录令牌 `webToken` 即可访问。
 - **游戏内命令**：`/plag` 系列子命令。
 - **纯服务端**：单机/局域网/专用服均可使用，房客和联机玩家无需安装。
 
@@ -25,11 +25,11 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 
 | 版本线 | 基准版本 | Fabric | Forge | NeoForge |
 | --- | --- | --- | --- | --- |
-| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-0.3.3.jar` | `kxcs-service-forge-1.20.x-0.3.3.jar` | `kxcs-service-neoforge-1.20.x-0.3.3.jar` |
-| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.3.3.jar` | `kxcs-service-forge-1.21.x-0.3.3.jar` | `kxcs-service-neoforge-1.21.x-0.3.3.jar` |
-| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.3.3.jar` | `kxcs-service-forge-26.x-0.3.3.jar` | `kxcs-service-neoforge-26.x-0.3.3.jar` |
+| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-0.3.4.jar` | `kxcs-service-forge-1.20.x-0.3.4.jar` | `kxcs-service-neoforge-1.20.x-0.3.4.jar` |
+| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.3.4.jar` | `kxcs-service-forge-1.21.x-0.3.4.jar` | `kxcs-service-neoforge-1.21.x-0.3.4.jar` |
+| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.3.4.jar` | `kxcs-service-forge-26.x-0.3.4.jar` | `kxcs-service-neoforge-26.x-0.3.4.jar` |
 
-发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.3.3-all-loaders.zip`；也可从 [GitHub Releases](https://github.com/kxcjssp/kxcs-service/releases) 下载当前或历史版本的 9 个 jar 附件。
+发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.3.4-all-loaders.zip`；也可从 [GitHub Releases](https://github.com/kxcjssp/kxcs-service/releases) 下载当前或历史版本的 9 个 jar 附件。
 
 ## 安装
 
@@ -62,8 +62,8 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 ### 服务端终端
 
 - `/console` 页面的服务端终端面板实时显示服务端日志（约 0.6 秒轮询刷新），输入框可执行全部 Minecraft 服务端命令（如 `say hello`、`list`、`op <玩家>`、`stop`），支持历史命令上下键、清空日志与自动滚动。
-- 页面登录使用的 `webToken` 即可访问终端；配置中还会自动生成独立 `consoleToken`（写入 `config/player-latency.json` 并打印在启动日志中），也可用它在页面单独登录。
-- 默认仅允许本机回环地址访问终端；需要远程管理专用服时，将配置中的 `consoleAllowRemote` 改为 `true`（请务必保管好 `consoleToken`，终端权限等同于服务端控制台）。
+- 页面登录与终端共用同一个 `webToken`，启动日志只打印一个访问令牌。
+- 默认仅允许本机回环地址访问终端；需要远程管理专用服时，将配置中的 `consoleAllowRemote` 改为 `true`（请务必保管好 `webToken`，终端权限等同于服务端控制台）。
 
 ## 命令
 
@@ -104,7 +104,6 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 | `webEnabled` | 是否启用 Web 控制台 |
 | `webToken` | Web 控制台访问令牌 |
 | `consoleEnabled` | 是否启用网页服务端终端（默认 `true`） |
-| `consoleToken` | 网页终端独立令牌（自动生成，可选） |
 | `consoleAllowRemote` | 终端、玩家操作、权限管理、模组管理与设置保存是否允许非本机访问（默认 `false`，仅本机回环） |
 | `experimentalFeatures` | 实验性功能开关（默认 `false`）；开启后允许在 `/mods` 页面编辑 `config/` 下模组配置文件 |
 | `profiles` | 以玩家 UUID 为键的配置，包含 `enabled`、`mode`、`delayMs`、`jitterMs`、`displayPingMs`、`name` |
@@ -142,12 +141,12 @@ common/    纯 Java 核心：配置、会话管理、命令解析、Netty 延迟
 fabric/    Fabric 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 forge/     Forge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 neoforge/  NeoForge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
-dist/      构建好的 0.3.3 发布 jar 与汇总压缩包
+dist/      构建好的 0.3.4 发布 jar 与汇总压缩包
 ```
 
 ## 验证情况与注意事项
 
-- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权；在 Fabric 26.1.2 上验证了网页终端日志流、命令执行、令牌鉴权与页面交互；0.2.9 在 Fabric 26.1.2 上验证了扩充后的物品 ID、`give ... [enchantments={...}]` 附魔语法、数量手动输入（1~9999）、附魔栏位动态扩充与自定义附魔/效果等级（1~255）输入。0.3.3 在 Fabric 26.1.2 上验证了命令树扫描（451 条命令/子命令）、权限页面与 API（等级模板、玩家等级与覆盖、审计）、配置持久化，以及命令节点 requirement 包装后 allow/deny/inherit、严格模式、子命令放行与禁止、控制台豁免等核心判定；0.3.3 在 Fabric 26.1.2 上验证了模组管理 API（元数据解析、启停/上传/删除、待重启提示、本模组自身保护）、本模组设置页与实验性功能开关、实验性模组配置编辑与备份；此前 0.3.2 已在此环境验证全物品目录 API（读取服务端全部已注册物品，含模组物品）、物品 ID 校验与完整命名空间 give 命令生成、页面筛选与分组。
+- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权；在 Fabric 26.1.2 上验证了网页终端日志流、命令执行、令牌鉴权与页面交互；0.2.9 在 Fabric 26.1.2 上验证了扩充后的物品 ID、`give ... [enchantments={...}]` 附魔语法、数量手动输入（1~9999）、附魔栏位动态扩充与自定义附魔/效果等级（1~255）输入。0.3.4 在 Fabric 26.1.2 上验证了命令树扫描（451 条命令/子命令）、权限页面与 API（等级模板、玩家等级与覆盖、审计）、配置持久化，以及命令节点 requirement 包装后 allow/deny/inherit、严格模式、子命令放行与禁止、控制台豁免等核心判定；0.3.4 在 Fabric 26.1.2 上验证了模组管理 API（元数据解析、启停/上传/删除、待重启提示、本模组自身保护）、本模组设置页与实验性功能开关、实验性模组配置编辑与备份；此前 0.3.2 已在此环境验证全物品目录 API（读取服务端全部已注册物品，含模组物品）、物品 ID 校验与完整命名空间 give 命令生成、页面筛选与分组。
 - Forge / NeoForge 以及其他版本线已完成构建与产物结构校验，尚未逐一进行完整运行期联调；使用中如遇问题请附带 `logs/latest.log` 反馈。
 - 单人游戏未开 LAN 时没有游戏 TCP 端口，Web UI 使用本地 `127.0.0.1:8082`；开启 LAN 后也可继续通过 LAN 端口访问同端口 Web UI。
 - 模组管理的启停、上传与删除写入磁盘后需重启服务端生效；Windows 下正在运行的模组 jar 会被 JVM 锁定，在线移动/删除会返回明确的文件占用提示，可停止服务端后手动处理（已禁用或未加载的模组不受影响）。模组配置编辑属于实验性功能，默认关闭，开启后保存前自动备份到 `config/.kxcs-backups/`。

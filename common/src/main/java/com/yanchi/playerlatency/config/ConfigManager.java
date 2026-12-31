@@ -49,9 +49,13 @@ public final class ConfigManager {
             config.webToken = randomToken();
             dirty = true;
         }
-        if (config.consoleToken == null || config.consoleToken.isBlank()) {
-            config.consoleToken = randomToken();
-            dirty = true;
+        if (existed && !dirty) {
+            try {
+                if (Files.readString(file, StandardCharsets.UTF_8).contains("\"consoleToken\"")) {
+                    dirty = true;
+                }
+            } catch (Exception ignored) {
+            }
         }
         if (dirty) {
             save();
@@ -100,10 +104,6 @@ public final class ConfigManager {
 
     public synchronized boolean isConsoleAllowRemote() {
         return config.consoleAllowRemote;
-    }
-
-    public synchronized String consoleToken() {
-        return config.consoleToken == null ? "" : config.consoleToken;
     }
 
     public synchronized boolean isExperimentalEnabled() {

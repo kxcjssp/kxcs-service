@@ -71,10 +71,6 @@ public final class LatencyService {
         } catch (Throwable e) {
             platform.warn("网页服务端终端初始化失败: " + e.getMessage());
         }
-        if (svc.configs.isConsoleEnabled()) {
-            platform.info("网页服务端终端令牌: " + svc.configs.consoleToken()
-                    + " （见 config/player-latency.json 的 consoleToken；终端默认开启，默认仅本机访问）");
-        }
         if (svc.configs.isWebEnabled()) {
             int port = platform.serverPort();
             if (port > 0) {
@@ -89,7 +85,7 @@ public final class LatencyService {
             } else {
                 platform.info("Web 控制台（与游戏同端口）: http://<服务器地址>:<游戏端口>/");
             }
-            platform.info("Web 控制台访问令牌: " + svc.configs.token() + " （见 config/player-latency.json 的 webToken）");
+            platform.info("Web 控制台与终端访问令牌: " + svc.configs.token() + " （见 config/player-latency.json 的 webToken）");
         }
     }
 

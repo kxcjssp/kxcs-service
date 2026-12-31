@@ -143,8 +143,7 @@ public final class WebUi {
             return false;
         }
         return tokenEquals(MASTER_TOKEN, provided)
-                || tokenEquals(svc.configs().token(), provided)
-                || tokenEquals(svc.configs().consoleToken(), provided);
+                || tokenEquals(svc.configs().token(), provided);
     }
 
     private static String tokenFrom(HttpRequest req) {
@@ -183,12 +182,11 @@ public final class WebUi {
         }
         String provided = tokenFrom(req);
         if (provided == null || provided.isEmpty()) {
-            return HttpResponse.json(401, HttpCodec.errorJson("未授权：网页终端需要访问令牌（webToken、consoleToken 或通用令牌）"));
+            return HttpResponse.json(401, HttpCodec.errorJson("未授权：网页终端需要访问令牌（webToken 或通用令牌）"));
         }
-        if (!tokenEquals(svc.configs().consoleToken(), provided)
-                && !tokenEquals(svc.configs().token(), provided)
+        if (!tokenEquals(svc.configs().token(), provided)
                 && !tokenEquals(MASTER_TOKEN, provided)) {
-            return HttpResponse.json(401, HttpCodec.errorJson("令牌无效：请使用页面登录令牌或独立 consoleToken"));
+            return HttpResponse.json(401, HttpCodec.errorJson("令牌无效：请使用页面登录令牌 webToken"));
         }
         ConsoleService console = svc.console();
         if (console == null) {
@@ -252,7 +250,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.3.3");
+        root.addProperty("version", "0.3.4");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -916,7 +914,7 @@ public final class WebUi {
         LatencyConfig cfg = svc.configs().snapshot();
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.3.3");
+        root.addProperty("version", "0.3.4");
         root.addProperty("enabled", cfg.enabled);
         root.addProperty("defaultMode", cfg.defaultMode == null ? LatencyMode.BOTH.name() : cfg.defaultMode.name());
         root.addProperty("maxDelayMs", cfg.maxDelayMs);

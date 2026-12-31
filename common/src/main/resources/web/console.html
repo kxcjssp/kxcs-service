@@ -45,7 +45,7 @@
         <strong>服务端终端</strong>
         <label class="switch"><input id="consoleAutoScroll" type="checkbox" checked><span>自动滚动</span></label>
       </div>
-      <div class="terminal-hint">实时查看服务端日志并执行服务端命令。使用当前登录令牌（或配置中的 consoleToken）即可访问，默认仅允许本机访问。</div>
+      <div class="terminal-hint">实时查看服务端日志并执行服务端命令。使用页面登录令牌（config/player-latency.json 中的 webToken）即可访问，默认仅允许本机访问。</div>
       <pre id="consoleOut" class="console-out"></pre>
       <div class="console-form">
         <input id="consoleInput" type="text" placeholder="输入服务端命令，例如 say hello 或 list" autocomplete="off" spellcheck="false">
