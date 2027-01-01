@@ -10,9 +10,14 @@ import com.yanchi.playerlatency.model.LatencyMode;
 import com.yanchi.playerlatency.model.PlayerProfile;
 import com.yanchi.playerlatency.netty.LatencyChannelHandler;
 import com.yanchi.playerlatency.netty.NettyAccess;
+import com.yanchi.playerlatency.ops.ActionHistory;
+import com.yanchi.playerlatency.ops.BackupService;
+import com.yanchi.playerlatency.ops.MetricsService;
 import com.yanchi.playerlatency.permission.CommandPermissionGate;
 import com.yanchi.playerlatency.permission.PermissionService;
 import com.yanchi.playerlatency.reflect.LatencyFieldAccess;
+import com.yanchi.playerlatency.security.AuditLog;
+import com.yanchi.playerlatency.security.WebSecurity;
 import com.yanchi.playerlatency.web.HttpRequest;
 import com.yanchi.playerlatency.web.HttpResponse;
 import com.yanchi.playerlatency.web.LocalWebServer;
@@ -45,6 +50,25 @@ public final class LatencyService {
     private final CommandPermissionGate permissionGate;
     private final ModService mods;
     private final ServerPropertiesManager serverProperties;
+    private final AuditLog audit;
+    private final WebSecurity webSecurity;
+    private final BackupService backups;
+    private final MetricsService metrics;
+    private final ActionHistory history;
+    private final Map<UUID, TempDelay> tempDelays = new ConcurrentHashMap<>();
+
+    /** 临时延迟：在指定截止时间前覆盖真实延迟与抖动 */
+    public static final class TempDelay {
+        public final int delayMs;
+        public final int jitterMs;
+        public final long until;
+
+        TempDelay(int delayMs, int jitterMs, long until) {
+            this.delayMs = delayMs;
+            this.jitterMs = jitterMs;
+            this.until = until;
+        }
+    }
 
     private LatencyService(Platform platform) {
         this.platform = platform;
@@ -54,6 +78,11 @@ public final class LatencyService {
         this.permissionGate = new CommandPermissionGate(platform, permissions);
         this.mods = new ModService(platform, configs);
         this.serverProperties = new ServerPropertiesManager(platform.configDir());
+        this.audit = new AuditLog(platform);
+        this.webSecurity = new WebSecurity();
+        this.backups = new BackupService(platform);
+        this.metrics = new MetricsService();
+        this.history = new ActionHistory(platform);
         this.permissions.setChangeListener(() -> platform.executeOnServerThread(() -> {
             for (PlayerSession s : sessions.values()) {
                 platform.resendCommands(s.uuid);
@@ -161,6 +190,26 @@ public final class LatencyService {
         return serverProperties;
     }
 
+    public AuditLog audit() {
+        return audit;
+    }
+
+    public WebSecurity webSecurity() {
+        return webSecurity;
+    }
+
+    public BackupService backups() {
+        return backups;
+    }
+
+    public MetricsService metrics() {
+        return metrics;
+    }
+
+    public ActionHistory actionHistory() {
+        return history;
+    }
+
     /** 服务器启动后（全部模组命令注册完成）扫描并接管命令树的权限判定 */
     public void onServerStarted() {
         try {
@@ -221,6 +270,13 @@ public final class LatencyService {
         if (s == null) {
             return RealDelay.ZERO;
         }
+        TempDelay temp = tempDelays.get(uuid);
+        if (temp != null) {
+            if (temp.until > System.currentTimeMillis()) {
+                return new RealDelay(temp.delayMs, temp.jitterMs);
+            }
+            tempDelays.remove(uuid, temp);
+        }
         PlayerProfile p = s.profile;
         if (p == null || !p.realActive()) {
             return RealDelay.ZERO;
@@ -228,8 +284,17 @@ public final class LatencyService {
         return new RealDelay(p.delayMs, p.jitterMs);
     }
 
-    /** 每 tick 调用，维持显示层 ping 覆盖 */
+    /** 每 tick 调用：采样性能指标、清理过期临时延迟，并维持显示层 ping 覆盖 */
     public void tick() {
+        metrics.onTick(sessions.size());
+        if (!tempDelays.isEmpty()) {
+            long now = System.currentTimeMillis();
+            for (Map.Entry<UUID, TempDelay> e : tempDelays.entrySet()) {
+                if (e.getValue().until <= now) {
+                    tempDelays.remove(e.getKey(), e.getValue());
+                }
+            }
+        }
         if (sessions.isEmpty()) {
             return;
         }
@@ -269,6 +334,39 @@ public final class LatencyService {
             s.displayOverridden = false;
             platform.refreshPingDisplay();
         }
+    }
+
+    // ---------------- 临时延迟 ----------------
+
+    public TempDelay setTemporary(UUID uuid, int delayMs, int jitterMs, int seconds) {
+        if (uuid == null) {
+            throw new IllegalArgumentException("缺少玩家");
+        }
+        if (seconds < 1 || seconds > 3600) {
+            throw new IllegalArgumentException("临时延迟时长需在 1 ~ 3600 秒之间");
+        }
+        LatencyConfig cfg = configs.snapshot();
+        int d = clamp(delayMs, 0, cfg.maxDelayMs);
+        int j = clamp(jitterMs, 0, cfg.maxJitterMs);
+        TempDelay t = new TempDelay(d, j, System.currentTimeMillis() + seconds * 1000L);
+        tempDelays.put(uuid, t);
+        return t;
+    }
+
+    public boolean cancelTemporary(UUID uuid) {
+        return uuid != null && tempDelays.remove(uuid) != null;
+    }
+
+    public TempDelay tempDelay(UUID uuid) {
+        if (uuid == null) {
+            return null;
+        }
+        TempDelay t = tempDelays.get(uuid);
+        if (t != null && t.until <= System.currentTimeMillis()) {
+            tempDelays.remove(uuid, t);
+            return null;
+        }
+        return t;
     }
 
     // ---------------- 配置更新 ----------------

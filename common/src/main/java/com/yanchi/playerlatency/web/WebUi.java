@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.yanchi.playerlatency.config.ConfigManager;
 import com.yanchi.playerlatency.config.LatencyConfig;
 import com.yanchi.playerlatency.config.ServerPropertiesManager;
 import com.yanchi.playerlatency.console.ConsoleService;
@@ -15,9 +16,13 @@ import com.yanchi.playerlatency.game.ItemCatalog;
 import com.yanchi.playerlatency.mod.ModService;
 import com.yanchi.playerlatency.model.LatencyMode;
 import com.yanchi.playerlatency.model.PlayerProfile;
+import com.yanchi.playerlatency.ops.ActionHistory;
+import com.yanchi.playerlatency.ops.BackupService;
+import com.yanchi.playerlatency.ops.MetricsService;
 import com.yanchi.playerlatency.permission.CommandDescriptions;
 import com.yanchi.playerlatency.permission.CommandPermissionGate;
 import com.yanchi.playerlatency.permission.PermissionService;
+import com.yanchi.playerlatency.security.AuditLog;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -82,12 +87,50 @@ public final class WebUi {
         if (path.startsWith("/api/console/")) {
             return handleConsole(svc, req, path);
         }
-        if (!authorized(svc, req)) {
-            return HttpResponse.json(401, HttpCodec.errorJson("未授权：请在页面中输入控制台令牌（启动日志 / config/player-latency.json 的 webToken）"));
+        HttpResponse denied = authorize(svc, req);
+        if (denied != null) {
+            return denied;
         }
         try {
             if (path.equals("/api/state") && "GET".equals(req.method)) {
                 return HttpResponse.json(200, stateJson(svc));
+            }
+            if (path.equals("/api/metrics") && "GET".equals(req.method)) {
+                return HttpResponse.json(200, metricsJson(svc));
+            }
+            if (path.equals("/api/audit") && "GET".equals(req.method)) {
+                return HttpResponse.json(200, auditJson(svc, req));
+            }
+            if (path.equals("/api/backups") || path.startsWith("/api/backups/")) {
+                return handleBackups(svc, req, path);
+            }
+            if (path.equals("/api/presets")) {
+                if ("POST".equals(req.method)) {
+                    return savePreset(svc, req);
+                }
+                if ("DELETE".equals(req.method)) {
+                    return deletePreset(svc, req);
+                }
+                return HttpResponse.json(405, HttpCodec.errorJson("方法不允许"));
+            }
+            if (path.equals("/api/player-history")) {
+                if ("GET".equals(req.method)) {
+                    return HttpResponse.json(200, playerHistoryJson(svc));
+                }
+                if ("DELETE".equals(req.method)) {
+                    svc.actionHistory().clear();
+                    return HttpResponse.json(200, playerHistoryJson(svc));
+                }
+                return HttpResponse.json(405, HttpCodec.errorJson("方法不允许"));
+            }
+            if (path.equals("/api/players/temp")) {
+                if ("POST".equals(req.method)) {
+                    return setTempDelay(svc, req);
+                }
+                if ("DELETE".equals(req.method)) {
+                    return clearTempDelay(svc, req);
+                }
+                return HttpResponse.json(405, HttpCodec.errorJson("方法不允许"));
             }
             if (path.equals("/api/players")) {
                 if ("POST".equals(req.method)) {
@@ -97,6 +140,9 @@ public final class WebUi {
                     return deletePlayer(svc, req);
                 }
                 return HttpResponse.json(405, HttpCodec.errorJson("方法不允许"));
+            }
+            if (path.equals("/api/settings/token") && "POST".equals(req.method)) {
+                return rotateToken(svc, req);
             }
             if (path.equals("/api/gamerules")) {
                 if ("GET".equals(req.method)) {
@@ -147,13 +193,32 @@ public final class WebUi {
         }
     }
 
-    private static boolean authorized(LatencyService svc, HttpRequest req) {
-        String provided = tokenFrom(req);
-        if (provided == null || provided.isEmpty()) {
-            return false;
+    private static String actorOf(HttpRequest req) {
+        return isLoopback(req.remoteAddress) ? "web(本机)" : "web(" + (req.remoteAddress == null ? "未知" : req.remoteAddress) + ")";
+    }
+
+    /** 校验令牌、限流与会话超时；通过时返回 null，否则返回错误响应 */
+    private static HttpResponse authorize(LatencyService svc, HttpRequest req) {
+        String ip = req.remoteAddress;
+        long blocked = svc.webSecurity().blockedSeconds(ip);
+        if (blocked > 0) {
+            return HttpResponse.json(429, HttpCodec.errorJson("登录失败次数过多，请在 " + blocked + " 秒后重试"));
         }
-        return tokenEquals(MASTER_TOKEN, provided)
-                || tokenEquals(svc.configs().token(), provided);
+        String provided = tokenFrom(req);
+        boolean valid = provided != null && !provided.isEmpty()
+                && (tokenEquals(MASTER_TOKEN, provided) || tokenEquals(svc.configs().token(), provided));
+        if (!valid) {
+            if (provided != null && !provided.isEmpty()) {
+                svc.webSecurity().recordFailure(ip);
+            }
+            return HttpResponse.json(401, HttpCodec.errorJson("未授权：令牌无效或未填写（启动日志 / config/player-latency.json 的 webToken）"));
+        }
+        svc.webSecurity().recordSuccess(ip);
+        if (svc.webSecurity().sessionExpired(svc.configs().sessionTimeoutMinutes())) {
+            return HttpResponse.json(401, HttpCodec.errorJson("会话已过期（空闲超过 " + svc.configs().sessionTimeoutMinutes() + " 分钟），请重新输入令牌"));
+        }
+        svc.webSecurity().touch();
+        return null;
     }
 
     private static String tokenFrom(HttpRequest req) {
@@ -240,7 +305,10 @@ public final class WebUi {
                 if (!o.has("command") || o.get("command").isJsonNull()) {
                     return HttpResponse.json(400, HttpCodec.errorJson("缺少 command"));
                 }
-                ConsoleService.ExecResult result = console.execute(o.get("command").getAsString());
+                String cmdText = o.get("command").getAsString().trim();
+                ConsoleService.ExecResult result = console.execute(cmdText);
+                svc.audit().record(actorOf(req), "服务端终端", "执行命令", "控制台",
+                        cmdText + " -> " + result.message());
                 if (!result.ok()) {
                     return HttpResponse.json(200, HttpCodec.errorJson(result.message()));
                 }
@@ -248,6 +316,18 @@ public final class WebUi {
                 root.addProperty("ok", true);
                 root.addProperty("message", result.message());
                 return HttpResponse.json(200, root.toString());
+            }
+            if (path.equals("/api/console/export") && "GET".equals(req.method)) {
+                String q = req.param("q");
+                String keyword = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+                StringBuilder sb = new StringBuilder();
+                for (ConsoleService.LogLine line : console.allLines()) {
+                    if (!keyword.isEmpty() && !line.text().toLowerCase(Locale.ROOT).contains(keyword)) {
+                        continue;
+                    }
+                    sb.append(line.text()).append("\n");
+                }
+                return HttpResponse.text(200, sb.toString());
             }
             return HttpResponse.json(405, HttpCodec.errorJson("方法不允许或未知终端接口"));
         } catch (IllegalArgumentException e) {
@@ -260,7 +340,7 @@ public final class WebUi {
     private static String stateJson(LatencyService svc) {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.3.8");
+        root.addProperty("version", "0.3.9");
         root.addProperty("serverVersion", svc.platform().serverVersion());
         root.addProperty("port", svc.platform().serverPort());
         LatencyConfig cfg = svc.configs().snapshot();
@@ -274,7 +354,14 @@ public final class WebUi {
         c.addProperty("consoleEnabled", cfg.consoleEnabled);
         c.addProperty("consoleAllowRemote", cfg.consoleAllowRemote);
         c.addProperty("experimentalFeatures", cfg.experimentalFeatures);
+        c.addProperty("sessionTimeoutMinutes", cfg.sessionTimeoutMinutes);
         root.add("config", c);
+
+        JsonArray presets = new JsonArray();
+        for (Map.Entry<String, LatencyConfig.Preset> pe : cfg.presets.entrySet()) {
+            presets.add(presetJson(pe.getKey(), pe.getValue()));
+        }
+        root.add("presets", presets);
 
         JsonArray arr = new JsonArray();
         for (PlayerEntry e : svc.listPlayers()) {
@@ -291,6 +378,15 @@ public final class WebUi {
                 po.add("displayPingMs", JsonNull.INSTANCE);
             } else {
                 po.addProperty("displayPingMs", p.displayPingMs);
+            }
+            try {
+                LatencyService.TempDelay td = svc.tempDelay(UUID.fromString(e.uuid));
+                if (td != null) {
+                    po.addProperty("tempDelayMs", td.delayMs);
+                    po.addProperty("tempJitterMs", td.jitterMs);
+                    po.addProperty("tempRemainingSeconds", Math.max(1L, (td.until - System.currentTimeMillis() + 999L) / 1000L));
+                }
+            } catch (Exception ignored) {
             }
             arr.add(po);
         }
@@ -312,6 +408,16 @@ public final class WebUi {
             arr.add(o);
         }
         root.add("rules", arr);
+        JsonArray nums = new JsonArray();
+        for (GameRulesService.NumberEntry e : svc.gameRules().listNumbers()) {
+            JsonObject o = new JsonObject();
+            o.addProperty("id", e.id());
+            o.addProperty("label", e.label());
+            o.addProperty("group", e.group());
+            o.addProperty("value", e.value());
+            nums.add(o);
+        }
+        root.add("numbers", nums);
         return root.toString();
     }
 
@@ -333,24 +439,104 @@ public final class WebUi {
             return HttpResponse.json(400, HttpCodec.errorJson("JSON 格式错误"));
         }
         String action = str(o, "action");
-        String player = str(o, "player");
         if (action == null || action.isEmpty()) {
             return HttpResponse.json(400, HttpCodec.errorJson("缺少 action"));
         }
-        if (player == null || !player.matches("[A-Za-z0-9_]{1,16}")) {
-            return HttpResponse.json(400, HttpCodec.errorJson("玩家名称不合法"));
+        List<String> names = new ArrayList<>();
+        if (o.has("players") && o.get("players").isJsonArray()) {
+            for (JsonElement el : o.getAsJsonArray("players")) {
+                if (el.isJsonPrimitive()) {
+                    String n = el.getAsString().trim();
+                    if (!n.isEmpty() && !names.contains(n)) {
+                        names.add(n);
+                    }
+                }
+            }
+        } else {
+            String player = str(o, "player");
+            if (player != null && !player.isEmpty()) {
+                names.add(player);
+            }
         }
-        PlayerEntry target = findOnlinePlayer(svc, player);
-        if (target == null) {
-            return HttpResponse.json(400, HttpCodec.errorJson("玩家不在线或不存在: " + player));
+        if (names.isEmpty()) {
+            return HttpResponse.json(400, HttpCodec.errorJson("缺少玩家"));
         }
-        String targetName = target.name.isEmpty() ? target.uuid : target.name;
+        if (names.size() > 50) {
+            return HttpResponse.json(400, HttpCodec.errorJson("单次最多批量操作 50 位玩家"));
+        }
+        for (String n : names) {
+            if (!n.matches("[A-Za-z0-9_]{1,16}")) {
+                return HttpResponse.json(400, HttpCodec.errorJson("玩家名称不合法: " + n));
+            }
+        }
+        String actor = actorOf(req);
+        JsonArray results = new JsonArray();
+        int success = 0;
+        String lastError = null;
+        String lastCommand = null;
+        for (String player : names) {
+            JsonObject r = new JsonObject();
+            r.addProperty("player", player);
+            PlayerEntry target = findOnlinePlayer(svc, player);
+            if (target == null) {
+                r.addProperty("ok", false);
+                r.addProperty("error", "玩家不在线或不存在: " + player);
+                lastError = "玩家不在线或不存在: " + player;
+                results.add(r);
+                continue;
+            }
+            String targetName = target.name.isEmpty() ? target.uuid : target.name;
+            try {
+                String command = buildPlayerCommand(svc, targetName, action, o);
+                svc.platform().executeServerCommand(command).get(8, java.util.concurrent.TimeUnit.SECONDS);
+                r.addProperty("ok", true);
+                r.addProperty("command", command);
+                lastCommand = command;
+                success++;
+                svc.actionHistory().record(actor, action, targetName, command);
+                svc.audit().record(actor, "玩家操作", action, targetName, command);
+            } catch (IllegalArgumentException e) {
+                if (names.size() == 1) {
+                    return HttpResponse.json(400, HttpCodec.errorJson(e.getMessage()));
+                }
+                r.addProperty("ok", false);
+                r.addProperty("error", e.getMessage());
+                lastError = e.getMessage();
+            } catch (Exception e) {
+                if (names.size() == 1) {
+                    return HttpResponse.json(500, HttpCodec.errorJson("执行失败: " + e.getMessage()));
+                }
+                r.addProperty("ok", false);
+                r.addProperty("error", "执行失败: " + e.getMessage());
+                lastError = "执行失败: " + e.getMessage();
+            }
+            results.add(r);
+        }
+        if (success == 0) {
+            return HttpResponse.json(400, HttpCodec.errorJson(lastError == null ? "执行失败" : lastError));
+        }
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("action", action);
+        root.addProperty("count", success);
+        if (names.size() == 1) {
+            root.addProperty("command", lastCommand);
+            root.addProperty("message", "已执行: " + lastCommand);
+        } else {
+            root.addProperty("message", "批量执行完成：" + success + " / " + names.size() + " 位玩家成功");
+        }
+        root.add("results", results);
+        return HttpResponse.json(200, root.toString());
+    }
+
+    /** 校验参数并为指定目标玩家构造白名单内的原版命令；参数不合法时抛出 IllegalArgumentException */
+    private static String buildPlayerCommand(LatencyService svc, String targetName, String action, JsonObject o) {
         String command;
         switch (action) {
             case "gamemode": {
                 String mode = str(o, "mode");
                 if (!isOneOf(mode, "survival", "creative", "adventure", "spectator")) {
-                    return HttpResponse.json(400, HttpCodec.errorJson("未知的游戏模式"));
+                    throw new IllegalArgumentException("未知的游戏模式");
                 }
                 command = "gamemode " + mode + " " + targetName;
                 break;
@@ -360,15 +546,15 @@ public final class WebUi {
                 if (!isOneOf(effect, "speed", "slowness", "strength", "regeneration", "night_vision",
                         "jump_boost", "invisibility", "fire_resistance", "water_breathing", "slow_falling",
                         "haste", "glowing", "absorption", "resistance", "saturation")) {
-                    return HttpResponse.json(400, HttpCodec.errorJson("未知的状态效果"));
+                    throw new IllegalArgumentException("未知的状态效果");
                 }
                 Integer duration = intOrNull(o, "seconds");
                 Integer amplifier = intOrNull(o, "amplifier");
                 if (duration == null || duration < 1 || duration > 7200) {
-                    return HttpResponse.json(400, HttpCodec.errorJson("效果时长不合法"));
+                    throw new IllegalArgumentException("效果时长不合法");
                 }
                 if (amplifier == null || amplifier < 0 || amplifier > 254) {
-                    return HttpResponse.json(400, HttpCodec.errorJson("效果等级不合法（1-255）"));
+                    throw new IllegalArgumentException("效果等级不合法（1-255）");
                 }
                 command = "effect give " + targetName + " minecraft:" + effect + " " + duration + " " + amplifier;
                 break;
@@ -391,11 +577,11 @@ public final class WebUi {
             case "teleport": {
                 String to = str(o, "target");
                 if (to == null || !to.matches("[A-Za-z0-9_]{1,16}")) {
-                    return HttpResponse.json(400, HttpCodec.errorJson("传送目标不合法"));
+                    throw new IllegalArgumentException("传送目标不合法");
                 }
                 PlayerEntry dst = findOnlinePlayer(svc, to);
                 if (dst == null) {
-                    return HttpResponse.json(400, HttpCodec.errorJson("传送目标不在线或不存在: " + to));
+                    throw new IllegalArgumentException("传送目标不在线或不存在: " + to);
                 }
                 String dstName = dst.name.isEmpty() ? dst.uuid : dst.name;
                 command = "tp " + targetName + " " + dstName;
@@ -404,7 +590,7 @@ public final class WebUi {
             case "xp": {
                 Integer levels = intOrNull(o, "levels");
                 if (levels == null || levels < 0 || levels > 10000) {
-                    return HttpResponse.json(400, HttpCodec.errorJson("经验等级不合法"));
+                    throw new IllegalArgumentException("经验等级不合法");
                 }
                 command = "experience set " + targetName + " " + levels + " levels";
                 break;
@@ -412,20 +598,20 @@ public final class WebUi {
             case "give": {
                 String item = ItemCatalog.normalize(str(o, "item"));
                 if (item == null || !ItemCatalog.ids().contains(item)) {
-                    return HttpResponse.json(400, HttpCodec.errorJson("未知的物品"));
+                    throw new IllegalArgumentException("未知的物品");
                 }
                 Integer count = intOrNull(o, "count");
                 if (count == null || count < 1 || count > 9999) {
-                    return HttpResponse.json(400, HttpCodec.errorJson("物品数量不合法"));
+                    throw new IllegalArgumentException("物品数量不合法");
                 }
                 List<String[]> enchants = new ArrayList<>();
                 if (o.has("enchants") && !o.get("enchants").isJsonNull()) {
                     if (!o.get("enchants").isJsonArray()) {
-                        return HttpResponse.json(400, HttpCodec.errorJson("附魔参数格式错误"));
+                        throw new IllegalArgumentException("附魔参数格式错误");
                     }
                     for (JsonElement el : o.getAsJsonArray("enchants")) {
                         if (!el.isJsonObject()) {
-                            return HttpResponse.json(400, HttpCodec.errorJson("附魔参数格式错误"));
+                            throw new IllegalArgumentException("附魔参数格式错误");
                         }
                         JsonObject eo = el.getAsJsonObject();
                         String eid = str(eo, "id");
@@ -433,11 +619,11 @@ public final class WebUi {
                             continue;
                         }
                         if (!GIVE_ENCHANTS.containsKey(eid)) {
-                            return HttpResponse.json(400, HttpCodec.errorJson("未知的附魔: " + eid));
+                            throw new IllegalArgumentException("未知的附魔: " + eid);
                         }
                         Integer lvl = intOrNull(eo, "level");
                         if (lvl == null || lvl < 1 || lvl > 255) {
-                            return HttpResponse.json(400, HttpCodec.errorJson("附魔等级不合法: " + eid + "（1-255）"));
+                            throw new IllegalArgumentException("附魔等级不合法: " + eid + "（1-255）");
                         }
                         final String fid = eid;
                         if (enchants.stream().noneMatch(x -> x[0].equals(fid))) {
@@ -445,7 +631,41 @@ public final class WebUi {
                         }
                     }
                 }
-                command = buildGiveCommand(targetName, item, count, enchants, svc.platform().serverVersion());
+                String customName = str(o, "customName");
+                if (customName != null) {
+                    customName = customName.replaceAll("[\\p{Cntrl}]", "").trim();
+                    if (customName.length() > 64) {
+                        throw new IllegalArgumentException("自定义名称不能超过 64 个字符");
+                    }
+                    if (customName.isEmpty()) {
+                        customName = null;
+                    }
+                }
+                List<String> lore = new ArrayList<>();
+                if (o.has("lore") && !o.get("lore").isJsonNull() && o.get("lore").isJsonArray()) {
+                    for (JsonElement el : o.getAsJsonArray("lore")) {
+                        if (!el.isJsonPrimitive()) {
+                            continue;
+                        }
+                        String line = el.getAsString().replaceAll("[\\p{Cntrl}]", "").trim();
+                        if (line.isEmpty()) {
+                            continue;
+                        }
+                        if (line.length() > 100) {
+                            throw new IllegalArgumentException("每行 Lore 不能超过 100 个字符");
+                        }
+                        if (lore.size() >= 10) {
+                            throw new IllegalArgumentException("Lore 最多 10 行");
+                        }
+                        lore.add(line);
+                    }
+                }
+                Integer damage = intOrNull(o, "damage");
+                if (damage != null && (damage < 0 || damage > 1000000)) {
+                    throw new IllegalArgumentException("耐久损耗值不合法");
+                }
+                command = buildGiveCommand(targetName, item, count, enchants, customName, lore, damage,
+                        svc.platform().serverVersion());
                 break;
             }
             case "op":
@@ -464,24 +684,15 @@ public final class WebUi {
                 } else if ("test".equals(reasonKey)) {
                     reason = "测试踢出";
                 } else {
-                    return HttpResponse.json(400, HttpCodec.errorJson("未知的踢出原因"));
+                    throw new IllegalArgumentException("未知的踢出原因");
                 }
                 command = "kick " + targetName + " " + reason;
                 break;
             }
             default:
-                return HttpResponse.json(400, HttpCodec.errorJson("未知操作: " + action));
+                throw new IllegalArgumentException("未知操作: " + action);
         }
-        try {
-            svc.platform().executeServerCommand(command).get(8, java.util.concurrent.TimeUnit.SECONDS);
-        } catch (Exception e) {
-            return HttpResponse.json(500, HttpCodec.errorJson("执行失败: " + e.getMessage()));
-        }
-        JsonObject root = new JsonObject();
-        root.addProperty("ok", true);
-        root.addProperty("command", command);
-        root.addProperty("message", "已执行: " + command);
-        return HttpResponse.json(200, root.toString());
+        return command;
     }
 
     private static HttpResponse handlePermissions(LatencyService svc, HttpRequest req, String path) {
@@ -493,6 +704,9 @@ public final class WebUi {
         try {
             if (path.equals("/api/permissions/commands") && "GET".equals(req.method)) {
                 return HttpResponse.json(200, commandsCatalogJson(svc));
+            }
+            if (path.equals("/api/permissions/export") && "GET".equals(req.method)) {
+                return HttpResponse.json(200, permissionsExportJson(svc));
             }
             if (path.equals("/api/permissions") && "GET".equals(req.method)) {
                 return HttpResponse.json(200, permissionsJson(svc));
@@ -605,6 +819,54 @@ public final class WebUi {
                 }
                 case "refresh_commands": {
                     runOnServerThread(svc, () -> svc.permissionGate().refresh());
+                    break;
+                }
+                case "import_templates": {
+                    JsonElement levelsEl = o.get("levels");
+                    if (levelsEl == null || !levelsEl.isJsonObject()) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("缺少 levels 对象"));
+                    }
+                    int count = 0;
+                    for (int i = 0; i <= 4; i++) {
+                        JsonElement le = levelsEl.getAsJsonObject().get(String.valueOf(i));
+                        if (le == null || !le.isJsonObject()) {
+                            continue;
+                        }
+                        JsonObject lo = le.getAsJsonObject();
+                        ps.setLevelTemplate(i, str(lo, "mode"), parseRules(lo.get("rules")), actor);
+                        count++;
+                    }
+                    svc.audit().record(actor, "权限管理", "导入权限模板", "等级模板", "导入 " + count + " 个等级");
+                    break;
+                }
+                case "copy_player": {
+                    UUID from = resolvePlayerUuid(svc, str(o, "fromUuid"), str(o, "fromName"));
+                    UUID to = resolvePlayerUuid(svc, str(o, "toUuid"), str(o, "toName"));
+                    if (from == null || to == null) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("请选择来源和目标玩家"));
+                    }
+                    if (from.equals(to)) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("来源和目标玩家不能相同"));
+                    }
+                    PermissionService.RootData pdata = ps.copyData();
+                    PermissionService.PlayerPermission src = pdata.players.get(from.toString());
+                    if (src == null) {
+                        return HttpResponse.json(400, HttpCodec.errorJson("来源玩家没有已保存的权限配置"));
+                    }
+                    String toName = str(o, "toName");
+                    if (toName == null || toName.isBlank()) {
+                        toName = playerDisplayName(svc, ps, to);
+                    }
+                    ps.setPlayer(to, toName, src.level, src.overrides, actor);
+                    svc.audit().record(actor, "权限管理", "复制玩家权限", toName,
+                            "来源 " + playerDisplayName(svc, ps, from));
+                    break;
+                }
+                case "reset_templates": {
+                    for (int i = 0; i <= 4; i++) {
+                        ps.setLevelTemplate(i, "inherit", new LinkedHashMap<>(), actor);
+                    }
+                    svc.audit().record(actor, "权限管理", "恢复默认模板", "等级 0~4", "清空全部模板规则");
                     break;
                 }
                 default:
@@ -843,42 +1105,124 @@ public final class WebUi {
      * 1.21.5+ 与 26.x：组件语法 [enchantments={"minecraft:xxx":等级}]；
      * 附魔书使用 stored_enchantments 组件。
      */
-    private static String buildGiveCommand(String target, String item, int count, List<String[]> enchants, String serverVersion) {
+    private static String buildGiveCommand(String target, String item, int count, List<String[]> enchants,
+                                           String customName, List<String> lore, Integer damage, String serverVersion) {
         StringBuilder sb = new StringBuilder("give ").append(target).append(" ").append(item);
-        if (!enchants.isEmpty()) {
-            int syntax = giveSyntax(serverVersion);
-            if (syntax == 0) {
-                sb.append("{Enchantments:[");
+        int syntax = giveSyntax(serverVersion);
+        boolean hasEnchants = !enchants.isEmpty();
+        boolean hasDisplay = customName != null || !lore.isEmpty();
+        if (syntax == 0) {
+            StringBuilder nbt = new StringBuilder();
+            if (hasDisplay) {
+                nbt.append("display:{");
+                boolean first = true;
+                if (customName != null) {
+                    nbt.append("Name:").append(snbtJsonText(customName));
+                    first = false;
+                }
+                if (!lore.isEmpty()) {
+                    if (!first) {
+                        nbt.append(",");
+                    }
+                    nbt.append("Lore:[");
+                    for (int i = 0; i < lore.size(); i++) {
+                        if (i > 0) {
+                            nbt.append(",");
+                        }
+                        nbt.append(snbtJsonText(lore.get(i)));
+                    }
+                    nbt.append("]");
+                }
+                nbt.append("}");
+            }
+            if (damage != null) {
+                if (nbt.length() > 0) {
+                    nbt.append(",");
+                }
+                nbt.append("Damage:").append(damage);
+            }
+            if (hasEnchants) {
+                if (nbt.length() > 0) {
+                    nbt.append(",");
+                }
+                nbt.append("Enchantments:[");
                 for (int i = 0; i < enchants.size(); i++) {
                     if (i > 0) {
-                        sb.append(",");
+                        nbt.append(",");
                     }
-                    sb.append("{id:\"minecraft:").append(enchants.get(i)[0])
+                    nbt.append("{id:\"minecraft:\"").append(enchants.get(i)[0])
                             .append("\",lvl:").append(enchants.get(i)[1]).append("}");
                 }
-                sb.append("]}");
-            } else {
+                nbt.append("]");
+            }
+            if (nbt.length() > 0) {
+                sb.append("{").append(nbt).append("}");
+            }
+        } else {
+            List<String> comps = new ArrayList<>();
+            if (customName != null) {
+                comps.add("custom_name=" + snbtJsonText(customName));
+            }
+            if (!lore.isEmpty()) {
+                StringBuilder l = new StringBuilder("lore=[");
+                for (int i = 0; i < lore.size(); i++) {
+                    if (i > 0) {
+                        l.append(",");
+                    }
+                    l.append(snbtJsonText(lore.get(i)));
+                }
+                l.append("]");
+                comps.add(l.toString());
+            }
+            if (damage != null) {
+                comps.add("damage=" + damage);
+            }
+            if (hasEnchants) {
                 boolean book = "minecraft:enchanted_book".equals(item) || item.endsWith(":enchanted_book");
                 String key = book ? "stored_enchantments" : "enchantments";
-                sb.append("[").append(key).append("=");
+                StringBuilder e = new StringBuilder(key).append("=");
                 if (syntax == 1) {
-                    sb.append("{levels:{");
+                    e.append("{levels:{");
                 } else {
-                    sb.append("{");
+                    e.append("{");
                 }
                 for (int i = 0; i < enchants.size(); i++) {
                     if (i > 0) {
-                        sb.append(",");
+                        e.append(",");
                     }
-                    sb.append("\"minecraft:").append(enchants.get(i)[0]).append("\":").append(enchants.get(i)[1]);
+                    e.append("\"minecraft:\"").append(enchants.get(i)[0]).append("\":").append(enchants.get(i)[1]);
                 }
                 if (syntax == 1) {
-                    sb.append("}");
+                    e.append("}");
                 }
-                sb.append("}]");
+                e.append("}");
+                comps.add(e.toString());
+            }
+            if (!comps.isEmpty()) {
+                sb.append("[").append(String.join(",", comps)).append("]");
             }
         }
         sb.append(" ").append(count);
+        return sb.toString();
+    }
+
+    private static String snbtJsonText(String raw) {
+        String json = "{\"text\":\"" + jsonEscape(raw) + "\"}";
+        return "'" + json.replace("'", "") + "'";
+    }
+
+    private static String jsonEscape(String s) {
+        StringBuilder sb = new StringBuilder(s.length() + 8);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') {
+                sb.append('\\').append(c);
+            } else if (c < 0x20) {
+                sb.append(' ');
+            } else {
+                sb.append(c);
+            }
+        }
         return sb.toString();
     }
 
@@ -975,8 +1319,36 @@ public final class WebUi {
         } catch (IOException | IllegalArgumentException e) {
             return HttpResponse.json(400, HttpCodec.errorJson(e.getMessage() == null ? "保存服务器配置失败" : e.getMessage()));
         }
+        List<String> hotApplied = new ArrayList<>();
+        try {
+            for (Map.Entry<String, String> e : updates.entrySet()) {
+                String cmd = null;
+                if ("pvp".equals(e.getKey())) {
+                    cmd = "gamerule pvp " + e.getValue();
+                } else if ("difficulty".equals(e.getKey())) {
+                    cmd = "difficulty " + e.getValue();
+                }
+                if (cmd != null) {
+                    svc.platform().executeServerCommand(cmd).get(5, TimeUnit.SECONDS);
+                    hotApplied.add(e.getKey());
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        StringBuilder summary = new StringBuilder();
+        for (Map.Entry<String, String> e : updates.entrySet()) {
+            if (summary.length() > 0) {
+                summary.append(", ");
+            }
+            summary.append(e.getKey()).append("=").append(e.getValue());
+        }
+        svc.audit().record(actorOf(req), "服务器配置", "保存 server.properties", "server.properties", summary.toString());
         JsonObject out = JsonParser.parseString(serverPropertiesJson(svc)).getAsJsonObject();
-        out.addProperty("message", "已保存到 server.properties（已生成备份），重启服务端后生效");
+        String savedMsg = "已保存到 server.properties（已生成备份），重启服务端后生效";
+        if (!hotApplied.isEmpty()) {
+            savedMsg += "；其中 " + String.join("、", hotApplied) + " 已即时生效";
+        }
+        out.addProperty("message", savedMsg);
         return HttpResponse.json(200, out.toString());
     }
 
@@ -984,7 +1356,7 @@ public final class WebUi {
         LatencyConfig cfg = svc.configs().snapshot();
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.addProperty("version", "0.3.8");
+        root.addProperty("version", "0.3.9");
         root.addProperty("enabled", cfg.enabled);
         root.addProperty("defaultMode", cfg.defaultMode == null ? LatencyMode.BOTH.name() : cfg.defaultMode.name());
         root.addProperty("maxDelayMs", cfg.maxDelayMs);
@@ -994,6 +1366,7 @@ public final class WebUi {
         root.addProperty("consoleEnabled", cfg.consoleEnabled);
         root.addProperty("consoleAllowRemote", cfg.consoleAllowRemote);
         root.addProperty("experimentalFeatures", cfg.experimentalFeatures);
+        root.addProperty("sessionTimeoutMinutes", cfg.sessionTimeoutMinutes);
         root.addProperty("configFile", "config/player-latency.json");
         return root.toString();
     }
@@ -1009,6 +1382,7 @@ public final class WebUi {
         snap.consoleEnabled = boolField(o, "consoleEnabled", snap.consoleEnabled);
         snap.consoleAllowRemote = boolField(o, "consoleAllowRemote", snap.consoleAllowRemote);
         snap.experimentalFeatures = boolField(o, "experimentalFeatures", snap.experimentalFeatures);
+        snap.sessionTimeoutMinutes = intField(o, "sessionTimeoutMinutes", snap.sessionTimeoutMinutes, 0, 10080);
         String modeRaw = o.has("defaultMode") ? str(o, "defaultMode")
                 : (snap.defaultMode == null ? LatencyMode.BOTH.name() : snap.defaultMode.name());
         LatencyMode mode;
@@ -1023,8 +1397,15 @@ public final class WebUi {
         snap.maxDisplayPingMs = intField(o, "maxDisplayPingMs", snap.maxDisplayPingMs, 1, 9999999);
         svc.configs().applySettings(snap);
         svc.reloadConfig();
+        svc.webSecurity().touch();
+        svc.audit().record(actorOf(req), "安全", "修改本模组设置", "config/player-latency.json",
+                "enabled=" + snap.enabled + ", webEnabled=" + snap.webEnabled
+                        + ", consoleEnabled=" + snap.consoleEnabled
+                        + ", consoleAllowRemote=" + snap.consoleAllowRemote
+                        + ", experimental=" + snap.experimentalFeatures
+                        + ", sessionTimeout=" + snap.sessionTimeoutMinutes);
         JsonObject out = JsonParser.parseString(settingsJson(svc)).getAsJsonObject();
-        out.addProperty("message", "设置已保存并生效（令牌字段未在此页面修改）");
+        out.addProperty("message", "设置已保存并生效（令牌请使用下方更换访问令牌功能修改）");
         return HttpResponse.json(200, out.toString());
     }
 
@@ -1085,18 +1466,25 @@ public final class WebUi {
                 JsonObject o = parseJsonObject(req);
                 String file = str(o, "file");
                 boolean enabled = requiredBool(o, "enabled");
-                return actionResult(ms.toggle(file, enabled));
+                String msg = ms.toggle(file, enabled);
+                svc.audit().record(actorOf(req), "模组管理", enabled ? "启用模组文件" : "禁用模组文件", file, msg);
+                return actionResult(msg);
             }
             if (path.equals("/api/mods/delete") && "POST".equals(req.method)) {
                 JsonObject o = parseJsonObject(req);
-                return actionResult(ms.delete(str(o, "file")));
+                String file = str(o, "file");
+                String msg = ms.delete(file);
+                svc.audit().record(actorOf(req), "模组管理", "删除模组文件", file, msg);
+                return actionResult(msg);
             }
             if (path.equals("/api/mods/upload") && "POST".equals(req.method)) {
                 String name = req.param("name");
                 if (name == null || name.isBlank()) {
                     name = req.header("x-file-name");
                 }
-                return actionResult(ms.upload(name, req.body));
+                String msg = ms.upload(name, req.body);
+                svc.audit().record(actorOf(req), "模组管理", "上传模组", name == null ? "" : name, msg);
+                return actionResult(msg);
             }
             if (path.equals("/api/mods/config-files") && "GET".equals(req.method)) {
                 if (!svc.configs().isExperimentalEnabled()) {
@@ -1135,7 +1523,9 @@ public final class WebUi {
                     if (!o.has("content") || o.get("content").isJsonNull() || !o.get("content").isJsonPrimitive()) {
                         return HttpResponse.json(400, HttpCodec.errorJson("缺少 content"));
                     }
-                    return actionResult(ms.writeConfigFile(file, o.get("content").getAsString()));
+                    String msg = ms.writeConfigFile(file, o.get("content").getAsString());
+                    svc.audit().record(actorOf(req), "模组管理", "编辑模组配置", file, msg);
+                    return actionResult(msg);
                 }
                 return HttpResponse.json(405, HttpCodec.errorJson("方法不允许"));
             }
@@ -1225,7 +1615,16 @@ public final class WebUi {
             return HttpResponse.json(400, HttpCodec.errorJson("缺少 value"));
         }
         try {
-            svc.gameRules().set(o.get("id").getAsString(), o.get("value").getAsBoolean());
+            JsonElement val = o.get("value");
+            String id = o.get("id").getAsString();
+            if (val.isJsonPrimitive() && val.getAsJsonPrimitive().isBoolean()) {
+                svc.gameRules().set(id, val.getAsBoolean());
+            } else if (val.isJsonPrimitive() && val.getAsJsonPrimitive().isNumber()) {
+                svc.gameRules().setNumber(id, val.getAsInt());
+            } else {
+                return HttpResponse.json(400, HttpCodec.errorJson("value 必须是布尔值或数字"));
+            }
+            svc.audit().record(actorOf(req), "游戏配置", "修改游戏规则", id, String.valueOf(val));
         } catch (IllegalArgumentException | IllegalStateException e) {
             return HttpResponse.json(400, HttpCodec.errorJson(e.getMessage()));
         }
@@ -1312,6 +1711,344 @@ public final class WebUi {
         return HttpResponse.json(200, stateJson(svc));
     }
 
+    private static JsonObject presetJson(String name, LatencyConfig.Preset p) {
+        JsonObject o = new JsonObject();
+        o.addProperty("name", name);
+        o.addProperty("delayMs", p.delayMs);
+        o.addProperty("jitterMs", p.jitterMs);
+        if (p.displayPingMs == null) {
+            o.add("displayPingMs", JsonNull.INSTANCE);
+        } else {
+            o.addProperty("displayPingMs", p.displayPingMs);
+        }
+        o.addProperty("mode", p.mode == null ? "BOTH" : p.mode.name());
+        return o;
+    }
+
+    private static HttpResponse savePreset(LatencyService svc, HttpRequest req) {
+        JsonObject o = parseJsonObject(req);
+        String name = str(o, "name");
+        if (name == null || name.isBlank() || name.length() > 40) {
+            return HttpResponse.json(400, HttpCodec.errorJson("预设名称不能为空且不超过 40 个字符"));
+        }
+        name = name.trim();
+        LatencyConfig snap = svc.configs().snapshot();
+        Integer delay = intOrNull(o, "delayMs");
+        Integer jitter = intOrNull(o, "jitterMs");
+        if (delay == null || delay < 0 || delay > snap.maxDelayMs) {
+            return HttpResponse.json(400, HttpCodec.errorJson("预设延迟超出范围（0 ~ " + snap.maxDelayMs + "）"));
+        }
+        if (jitter == null || jitter < 0 || jitter > snap.maxJitterMs) {
+            return HttpResponse.json(400, HttpCodec.errorJson("预设抖动超出范围（0 ~ " + snap.maxJitterMs + "）"));
+        }
+        LatencyConfig.Preset p = new LatencyConfig.Preset();
+        p.name = name;
+        p.delayMs = delay;
+        p.jitterMs = jitter;
+        p.mode = LatencyMode.parse(str(o, "mode"), snap.defaultMode == null ? LatencyMode.BOTH : snap.defaultMode);
+        if (o.has("displayPingMs")) {
+            JsonElement d = o.get("displayPingMs");
+            if (d == null || d.isJsonNull() || (d.isJsonPrimitive() && d.getAsString().trim().isEmpty())) {
+                p.displayPingMs = null;
+            } else {
+                Integer dp = intOrNull(o, "displayPingMs");
+                if (dp == null || dp < 0 || dp > snap.maxDisplayPingMs) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("显示 ping 超出范围（0 ~ " + snap.maxDisplayPingMs + "）"));
+                }
+                p.displayPingMs = dp;
+            }
+        }
+        snap.presets.put(name, p);
+        svc.configs().applySettings(snap);
+        svc.audit().record(actorOf(req), "延迟管理", "保存预设方案", name,
+                "delay=" + p.delayMs + ", jitter=" + p.jitterMs + ", mode=" + p.mode);
+        return HttpResponse.json(200, stateJson(svc));
+    }
+
+    private static HttpResponse deletePreset(LatencyService svc, HttpRequest req) {
+        String name = req.param("name");
+        if (name == null || name.isBlank()) {
+            return HttpResponse.json(400, HttpCodec.errorJson("缺少 name 参数"));
+        }
+        LatencyConfig snap = svc.configs().snapshot();
+        if (snap.presets.remove(name) == null) {
+            return HttpResponse.json(400, HttpCodec.errorJson("预设不存在: " + name));
+        }
+        svc.configs().applySettings(snap);
+        svc.audit().record(actorOf(req), "延迟管理", "删除预设方案", name, "");
+        return HttpResponse.json(200, stateJson(svc));
+    }
+
+    private static HttpResponse setTempDelay(LatencyService svc, HttpRequest req) {
+        if (!svc.configs().isConsoleEnabled()) {
+            return HttpResponse.json(403, HttpCodec.errorJson("玩家操作页未启用（consoleEnabled=false）"));
+        }
+        if (!svc.configs().isConsoleAllowRemote() && !isLoopback(req.remoteAddress)) {
+            return HttpResponse.json(403, HttpCodec.errorJson("临时延迟默认仅允许本机访问（consoleAllowRemote=false）"));
+        }
+        JsonObject o = parseJsonObject(req);
+        String playerName = str(o, "player");
+        UUID uuid = resolvePlayerUuid(svc, str(o, "uuid"), playerName);
+        if (uuid == null) {
+            return HttpResponse.json(400, HttpCodec.errorJson("玩家不存在或不在线"));
+        }
+        Integer delay = intOrNull(o, "delayMs");
+        Integer jitter = intOrNull(o, "jitterMs");
+        Integer seconds = intOrNull(o, "seconds");
+        if (delay == null || delay < 0) {
+            return HttpResponse.json(400, HttpCodec.errorJson("延迟不合法"));
+        }
+        if (jitter == null) {
+            jitter = 0;
+        }
+        if (jitter < 0) {
+            return HttpResponse.json(400, HttpCodec.errorJson("抖动不合法"));
+        }
+        if (seconds == null || seconds < 1 || seconds > 3600) {
+            return HttpResponse.json(400, HttpCodec.errorJson("时长需在 1 ~ 3600 秒之间"));
+        }
+        try {
+            svc.setTemporary(uuid, delay, jitter, seconds);
+        } catch (IllegalArgumentException e) {
+            return HttpResponse.json(400, HttpCodec.errorJson(e.getMessage()));
+        }
+        svc.audit().record(actorOf(req), "延迟管理", "设置临时延迟",
+                playerName == null ? uuid.toString() : playerName,
+                "delay=" + delay + ", jitter=" + jitter + ", seconds=" + seconds);
+        return HttpResponse.json(200, stateJson(svc));
+    }
+
+    private static HttpResponse clearTempDelay(LatencyService svc, HttpRequest req) {
+        UUID uuid = resolvePlayerUuid(svc, req.param("uuid"), req.param("player"));
+        if (uuid == null) {
+            return HttpResponse.json(400, HttpCodec.errorJson("缺少或无法识别玩家"));
+        }
+        svc.cancelTemporary(uuid);
+        svc.audit().record(actorOf(req), "延迟管理", "取消临时延迟", uuid.toString(), "");
+        return HttpResponse.json(200, stateJson(svc));
+    }
+
+    private static String playerHistoryJson(LatencyService svc) {
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        JsonArray arr = new JsonArray();
+        for (ActionHistory.Entry e : svc.actionHistory().list()) {
+            JsonObject o = new JsonObject();
+            o.addProperty("time", e.time);
+            o.addProperty("actor", e.actor);
+            o.addProperty("action", e.action);
+            o.addProperty("target", e.target);
+            o.addProperty("command", e.command);
+            arr.add(o);
+        }
+        root.addProperty("count", arr.size());
+        root.add("history", arr);
+        return root.toString();
+    }
+
+    private static String metricsJson(LatencyService svc) {
+        MetricsService ms = svc.metrics();
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("uptimeSeconds", ms.uptimeSeconds());
+        MetricsService.Sample latest = ms.latest();
+        if (latest != null) {
+            root.add("latest", sampleJson(latest));
+        } else {
+            root.add("latest", JsonNull.INSTANCE);
+        }
+        JsonArray arr = new JsonArray();
+        for (MetricsService.Sample s : ms.samples()) {
+            arr.add(sampleJson(s));
+        }
+        root.add("samples", arr);
+        return root.toString();
+    }
+
+    private static JsonObject sampleJson(MetricsService.Sample s) {
+        JsonObject o = new JsonObject();
+        o.addProperty("time", s.time());
+        o.addProperty("tps", s.tps());
+        o.addProperty("mspt", s.mspt());
+        o.addProperty("usedMb", s.usedMb());
+        o.addProperty("maxMb", s.maxMb());
+        o.addProperty("online", s.online());
+        return o;
+    }
+
+    private static String auditJson(LatencyService svc, HttpRequest req) {
+        int offset = parseIntParam(req.param("offset"), 0);
+        int limit = parseIntParam(req.param("limit"), 100);
+        if (limit < 1) {
+            limit = 1;
+        }
+        if (limit > 500) {
+            limit = 500;
+        }
+        if (offset < 0) {
+            offset = 0;
+        }
+        String q = req.param("q");
+        String category = req.param("category");
+        AuditLog log = svc.audit();
+        List<AuditLog.Entry> list = log.query(q, category, offset, limit);
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("total", log.count(q, category));
+        root.addProperty("offset", offset);
+        root.addProperty("limit", limit);
+        JsonArray arr = new JsonArray();
+        for (AuditLog.Entry e : list) {
+            JsonObject o = new JsonObject();
+            o.addProperty("time", e.time == null ? "" : e.time);
+            o.addProperty("actor", e.actor == null ? "" : e.actor);
+            o.addProperty("category", e.category == null ? "" : e.category);
+            o.addProperty("action", e.action == null ? "" : e.action);
+            o.addProperty("target", e.target == null ? "" : e.target);
+            o.addProperty("detail", e.detail == null ? "" : e.detail);
+            arr.add(o);
+        }
+        root.add("entries", arr);
+        return root.toString();
+    }
+
+    private static int parseIntParam(String raw, int def) {
+        if (raw == null || raw.isBlank()) {
+            return def;
+        }
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    private static String permissionsExportJson(LatencyService svc) {
+        PermissionService.RootData data = svc.permissions().copyData();
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("format", "kxcs-permissions");
+        root.addProperty("version", 1);
+        JsonObject levels = new JsonObject();
+        for (int i = 0; i <= 4; i++) {
+            PermissionService.LevelTemplate t = data.levels.get(String.valueOf(i));
+            JsonObject lo = new JsonObject();
+            lo.addProperty("mode", t == null ? "inherit" : t.mode);
+            JsonObject rules = new JsonObject();
+            if (t != null && t.rules != null) {
+                for (Map.Entry<String, String> e : t.rules.entrySet()) {
+                    rules.addProperty(e.getKey(), e.getValue());
+                }
+            }
+            lo.add("rules", rules);
+            levels.add(String.valueOf(i), lo);
+        }
+        root.add("levels", levels);
+        JsonObject players = new JsonObject();
+        for (Map.Entry<String, PermissionService.PlayerPermission> e : data.players.entrySet()) {
+            JsonObject po = new JsonObject();
+            po.addProperty("name", e.getValue().name == null ? "" : e.getValue().name);
+            po.addProperty("level", e.getValue().level);
+            JsonObject ov = new JsonObject();
+            if (e.getValue().overrides != null) {
+                for (Map.Entry<String, String> r : e.getValue().overrides.entrySet()) {
+                    ov.addProperty(r.getKey(), r.getValue());
+                }
+            }
+            po.add("overrides", ov);
+            players.add(e.getKey(), po);
+        }
+        root.add("players", players);
+        return root.toString();
+    }
+
+    private static HttpResponse handleBackups(LatencyService svc, HttpRequest req, String path) {
+        if (!svc.configs().isConsoleAllowRemote() && !isLoopback(req.remoteAddress)) {
+            return HttpResponse.json(403, HttpCodec.errorJson("备份管理默认仅允许本机访问（consoleAllowRemote=false）"));
+        }
+        BackupService bs = svc.backups();
+        try {
+            if (path.equals("/api/backups") && "GET".equals(req.method)) {
+                JsonObject root = new JsonObject();
+                root.addProperty("ok", true);
+                JsonArray arr = new JsonArray();
+                for (BackupService.BackupEntry e : bs.list()) {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("name", e.name());
+                    o.addProperty("kind", e.kind());
+                    o.addProperty("target", e.target());
+                    o.addProperty("size", e.size());
+                    o.addProperty("modifiedAt", e.modifiedAt());
+                    arr.add(o);
+                }
+                root.addProperty("count", arr.size());
+                root.add("backups", arr);
+                return HttpResponse.json(200, root.toString());
+            }
+            if (path.equals("/api/backups/diff") && "GET".equals(req.method)) {
+                BackupService.DiffResult d = bs.diff(req.param("name"));
+                JsonObject root = new JsonObject();
+                root.addProperty("ok", true);
+                root.addProperty("name", d.name());
+                root.addProperty("target", d.target());
+                root.addProperty("targetExists", d.targetExists());
+                root.addProperty("added", d.added());
+                root.addProperty("removed", d.removed());
+                root.addProperty("truncated", d.truncated());
+                JsonArray arr = new JsonArray();
+                for (BackupService.DiffLine l : d.lines()) {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("type", l.type());
+                    o.addProperty("text", l.text());
+                    arr.add(o);
+                }
+                root.add("lines", arr);
+                return HttpResponse.json(200, root.toString());
+            }
+            if (path.equals("/api/backups/restore") && "POST".equals(req.method)) {
+                JsonObject o = parseJsonObject(req);
+                if (!o.has("confirm") || o.get("confirm").isJsonNull()
+                        || !o.get("confirm").isJsonPrimitive() || !o.get("confirm").getAsBoolean()) {
+                    return HttpResponse.json(400, HttpCodec.errorJson("恢复会覆盖当前文件，需要二次确认（confirm=true）"));
+                }
+                String name = str(o, "name");
+                String msg = bs.restore(name);
+                svc.audit().record(actorOf(req), "备份恢复", "恢复备份", name == null ? "" : name, msg);
+                JsonObject root = new JsonObject();
+                root.addProperty("ok", true);
+                root.addProperty("message", msg);
+                return HttpResponse.json(200, root.toString());
+            }
+            return HttpResponse.json(404, HttpCodec.errorJson("未知备份接口"));
+        } catch (IOException | IllegalArgumentException e) {
+            return HttpResponse.json(400, HttpCodec.errorJson(e.getMessage() == null ? "备份操作失败" : e.getMessage()));
+        }
+    }
+
+    private static HttpResponse rotateToken(LatencyService svc, HttpRequest req) {
+        if (!svc.configs().isConsoleAllowRemote() && !isLoopback(req.remoteAddress)) {
+            return HttpResponse.json(403, HttpCodec.errorJson("更换令牌默认仅允许本机访问（consoleAllowRemote=false）"));
+        }
+        JsonObject o = parseJsonObject(req);
+        String token = str(o, "token");
+        if (token == null || token.isEmpty()) {
+            token = ConfigManager.generateToken();
+        } else if (token.length() < 8 || token.length() > 64 || !token.matches("[A-Za-z0-9_@#.\\-]+")) {
+            return HttpResponse.json(400, HttpCodec.errorJson("自定义令牌需为 8~64 位字母、数字或 _ @ # . -"));
+        }
+        if (tokenEquals(MASTER_TOKEN, token)) {
+            return HttpResponse.json(400, HttpCodec.errorJson("不能使用该令牌"));
+        }
+        svc.configs().setToken(token);
+        svc.webSecurity().resetSession();
+        svc.audit().record(actorOf(req), "安全", "更换访问令牌", "webToken", "旧令牌已失效，新令牌已生效");
+        JsonObject root = new JsonObject();
+        root.addProperty("ok", true);
+        root.addProperty("token", token);
+        root.addProperty("message", "访问令牌已更新，旧令牌立即失效");
+        return HttpResponse.json(200, root.toString());
+    }
+
     private static String pageResource(String path) {
         switch (path) {
             case "/":
@@ -1341,6 +2078,15 @@ public final class WebUi {
             case "/server":
             case "/server.html":
                 return "server.html";
+            case "/ops":
+            case "/ops.html":
+                return "ops.html";
+            case "/backups":
+            case "/backups.html":
+                return "backups.html";
+            case "/audit":
+            case "/audit.html":
+                return "audit.html";
             default:
                 return null;
         }

@@ -29,6 +29,9 @@
     <a href="/server">服务器配置</a>
     <a href="/console" class="active">服务端终端</a>
     <a href="/mods">模组管理</a>
+    <a href="/ops">性能监控</a>
+    <a href="/backups">备份恢复</a>
+    <a href="/audit">审计日志</a>
     <a href="/settings">本模组设置</a>
   </nav>
   <section id="authPanel" class="card">
@@ -44,9 +47,23 @@
     <section class="card console-panel" id="consolePanel">
       <div class="terminal-head">
         <strong>服务端终端</strong>
-        <label class="switch"><input id="consoleAutoScroll" type="checkbox" checked><span>自动滚动</span></label>
+        <div class="terminal-tools">
+          <input id="consoleFilter" class="console-filter" type="text" placeholder="筛选日志关键字" autocomplete="off" spellcheck="false">
+          <button id="consoleDownload" type="button">下载日志</button>
+          <label class="switch"><input id="consoleAutoScroll" type="checkbox" checked><span>自动滚动</span></label>
+        </div>
       </div>
-      <div class="terminal-hint">实时查看服务端日志并执行服务端命令。使用页面登录令牌（config/player-latency.json 中的 webToken）即可访问，默认仅允许本机访问。</div>
+      <div class="terminal-hint">实时查看服务端日志并执行服务端命令。使用页面登录令牌（config/player-latency.json 中的 webToken）即可访问，默认仅允许本机访问。危险命令（如 stop、op、ban、kill 等）执行前会二次确认，命令会记录到审计日志。</div>
+      <div class="quick-cmds" id="quickCmds">
+        <button type="button" data-cmd="list">list</button>
+        <button type="button" data-cmd="tps">tps</button>
+        <button type="button" data-cmd="save-all">save-all</button>
+        <button type="button" data-cmd="weather clear">weather clear</button>
+        <button type="button" data-cmd="time set day">time set day</button>
+        <button type="button" data-cmd="whitelist list">whitelist list</button>
+        <button type="button" data-cmd="difficulty">difficulty</button>
+        <button id="quickStop" type="button" data-cmd="stop" class="danger">stop（停服）</button>
+      </div>
       <pre id="consoleOut" class="console-out"></pre>
       <div class="console-form">
         <input id="consoleInput" type="text" placeholder="输入服务端命令，例如 say hello 或 list" autocomplete="off" spellcheck="false">
@@ -70,6 +87,33 @@
   var consolePolling = false;
   var consoleHistory = [];
   var consoleHistIdx = -1;
+  var logLines = [];
+  var HISTORY_KEY = 'plag_console_history';
+  try {
+    var savedHist = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    if (Array.isArray(savedHist)) consoleHistory = savedHist.slice(-100);
+  } catch (e) {}
+  consoleHistIdx = consoleHistory.length;
+
+  function saveConsoleHistory() {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(consoleHistory.slice(-100))); } catch (e) {}
+  }
+
+  function renderLogs() {
+    var out = $('#consoleOut');
+    var kw = ($('#consoleFilter').value || '').trim().toLowerCase();
+    out.innerHTML = '';
+    logLines.forEach(function (item) {
+      if (kw && item.text.toLowerCase().indexOf(kw) < 0) return;
+      var row = document.createElement('div');
+      if (item.cls) row.className = item.cls;
+      row.textContent = item.text;
+      out.appendChild(row);
+    });
+    if ($('#consoleAutoScroll').checked) out.scrollTop = out.scrollHeight;
+  }
+
+  var DANGEROUS = /^(stop|restart|op|deop|ban|ban-ip|banlist|pardon|kick|kill|fill|tp|teleport|reload|execute|function|setblock|clone|summon|gamemode|whitelist|save-off)\b/i;
 
   function stopConsole() {
     if (consoleTimer) { clearTimeout(consoleTimer); consoleTimer = null; }
@@ -77,7 +121,11 @@
   }
 
   function appendConsoleLine(text, cls) {
+    logLines.push({ text: text, cls: cls || '' });
+    while (logLines.length > 1000) logLines.shift();
     var out = $('#consoleOut');
+    var kw = ($('#consoleFilter').value || '').trim().toLowerCase();
+    if (kw && text.toLowerCase().indexOf(kw) < 0) return;
     var row = document.createElement('div');
     if (cls) row.className = cls;
     row.textContent = text;
@@ -121,8 +169,15 @@
     var cmd = input.value.trim();
     if (!cmd) return;
     input.value = '';
+    if (DANGEROUS.test(cmd) && !window.confirm('该命令可能影响服务器运行或玩家：
+"' + cmd + '"
+确定要执行吗？')) {
+      input.value = cmd;
+      return;
+    }
     if (consoleHistory[consoleHistory.length - 1] !== cmd) consoleHistory.push(cmd);
     if (consoleHistory.length > 100) consoleHistory.shift();
+    saveConsoleHistory();
     consoleHistIdx = consoleHistory.length;
     appendConsoleLine('> ' + cmd, 'sys');
     var btn = $('#consoleSend');
@@ -162,7 +217,26 @@
     }
   });
   $('#consoleClear').addEventListener('click', function () {
+    logLines = [];
     $('#consoleOut').innerHTML = '';
+  });
+  $('#consoleFilter').addEventListener('input', function () {
+    renderLogs();
+  });
+  $('#consoleDownload').addEventListener('click', async function () {
+    try {
+      var q = $('#consoleFilter').value.trim();
+      await KXC.download('/api/console/export?q=' + encodeURIComponent(q), 'server-log.txt');
+      KXC.toast('日志已下载');
+    } catch (e) {
+      if (e.message !== 'unauthorized') KXC.toast('下载失败: ' + e.message);
+    }
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('#quickCmds [data-cmd]'), function (btn) {
+    btn.addEventListener('click', function () {
+      $('#consoleInput').value = btn.getAttribute('data-cmd');
+      sendConsoleCommand();
+    });
   });
 
   KXC.setStop(stopConsole);

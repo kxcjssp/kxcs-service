@@ -29,6 +29,9 @@
     <a href="/server">服务器配置</a>
     <a href="/console">服务端终端</a>
     <a href="/mods">模组管理</a>
+    <a href="/ops">性能监控</a>
+    <a href="/backups">备份恢复</a>
+    <a href="/audit">审计日志</a>
     <a href="/settings">本模组设置</a>
   </nav>
   <section id="authPanel" class="card">
@@ -41,6 +44,29 @@
     <div class="msg" id="authMsg"></div>
   </section>
   <main id="app" hidden>
+    <section class="card preset-panel" style="margin-bottom:16px">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">预设方案 <span class="hot-badge">可复用</span></div>
+          <div class="panel-desc">保存常用的延迟 / 抖动 / 显示 ping 组合，一键应用到玩家。</div>
+        </div>
+      </div>
+      <div class="preset-form">
+        <label class="field"><span class="label">名称</span><input id="presetName" type="text" maxlength="40" placeholder="如：高延迟测试" autocomplete="off"></label>
+        <label class="field"><span class="label">延迟 (ms)</span><input id="presetDelay" type="number" min="0" step="1" value="100"></label>
+        <label class="field"><span class="label">抖动 (ms)</span><input id="presetJitter" type="number" min="0" step="1" value="0"></label>
+        <label class="field"><span class="label">显示 ping（留空=自动）</span><input id="presetDisplay" type="number" min="0" step="1" placeholder="自动"></label>
+        <label class="field"><span class="label">模式</span>
+          <select id="presetMode">
+            <option value="REAL">真实延迟</option>
+            <option value="DISPLAY">仅显示 ping</option>
+            <option value="BOTH" selected>真实 + 显示</option>
+          </select>
+        </label>
+        <button id="presetSaveBtn" class="primary" type="button">保存预设</button>
+      </div>
+      <div id="presetList" class="preset-list"></div>
+    </section>
     <section class="limits" id="limits"></section>
     <section class="players" id="players"></section>
     <details id="addPanel" class="card add">
@@ -134,6 +160,86 @@
     form.appendChild(displayF);
     card.appendChild(form);
 
+    if (pageState.presets && pageState.presets.length) {
+      var presetRow = el('div', 'inline-row');
+      presetRow.appendChild(el('span', 'label', '应用预设'));
+      var psel = document.createElement('select');
+      pageState.presets.forEach(function (pr) {
+        var o = document.createElement('option');
+        o.value = pr.name;
+        o.textContent = pr.name + '（' + pr.delayMs + 'ms / 抖动 ' + pr.jitterMs + 'ms）';
+        psel.appendChild(o);
+      });
+      var papply = el('button', null, '应用到该玩家');
+      papply.addEventListener('click', async function () {
+        var chosen = null;
+        (pageState.presets || []).forEach(function (pr) { if (pr.name === psel.value) chosen = pr; });
+        if (!chosen) return;
+        papply.disabled = true;
+        try {
+          pageState = await KXC.api('/api/players', { method: 'POST', body: JSON.stringify({
+            uuid: p.uuid, name: p.name || '', enabled: true, mode: chosen.mode,
+            delayMs: chosen.delayMs, jitterMs: chosen.jitterMs, displayPingMs: chosen.displayPingMs
+          }) });
+          KXC.setState(pageState);
+          render();
+          KXC.toast('已应用预设：' + chosen.name);
+        } catch (e) {
+          if (e.message !== 'unauthorized') KXC.toast('应用预设失败: ' + e.message);
+        } finally { papply.disabled = false; }
+      });
+      presetRow.appendChild(psel);
+      presetRow.appendChild(papply);
+      card.appendChild(presetRow);
+    }
+
+    var tempRow = el('div', 'inline-row temp-row');
+    var tDelay = KXC.buildField('临时延迟 (ms)', 300, 'ms', 0);
+    var tJitter = KXC.buildField('临时抖动 (ms)', 0, 'ms', 0);
+    var tSec = KXC.buildField('持续 (秒)', 60, '1~3600', 1);
+    tempRow.appendChild(tDelay);
+    tempRow.appendChild(tJitter);
+    tempRow.appendChild(tSec);
+    var tBtn = el('button', null, '设置临时延迟');
+    tBtn.addEventListener('click', async function () {
+      var secs = Math.floor(Number(tSec.querySelector('input').value));
+      if (!isFinite(secs) || secs < 1 || secs > 3600) { KXC.toast('持续时长需在 1 ~ 3600 秒之间'); return; }
+      var dm = Math.floor(Number(tDelay.querySelector('input').value));
+      var jm = Math.floor(Number(tJitter.querySelector('input').value));
+      if (!isFinite(dm) || dm < 0 || !isFinite(jm) || jm < 0) { KXC.toast('延迟/抖动不合法'); return; }
+      tBtn.disabled = true;
+      try {
+        pageState = await KXC.api('/api/players/temp', { method: 'POST', body: JSON.stringify({
+          uuid: p.uuid, player: p.name || '', delayMs: dm, jitterMs: jm, seconds: secs
+        }) });
+        KXC.setState(pageState);
+        render();
+        KXC.toast('已设置临时延迟：' + dm + 'ms，持续 ' + secs + ' 秒');
+      } catch (e) {
+        if (e.message !== 'unauthorized') KXC.toast('设置临时延迟失败: ' + e.message);
+      } finally { tBtn.disabled = false; }
+    });
+    tempRow.appendChild(tBtn);
+    card.appendChild(tempRow);
+    if (p.tempRemainingSeconds) {
+      var tinfo = el('div', 'temp-info');
+      tinfo.appendChild(el('span', null, '临时延迟生效中：延迟 ' + p.tempDelayMs + 'ms / 抖动 ' + p.tempJitterMs + 'ms，剩余约 ' + p.tempRemainingSeconds + ' 秒'));
+      var tcancel = el('button', 'danger', '取消临时延迟');
+      tcancel.addEventListener('click', async function () {
+        tcancel.disabled = true;
+        try {
+          pageState = await KXC.api('/api/players/temp?uuid=' + encodeURIComponent(p.uuid), { method: 'DELETE' });
+          KXC.setState(pageState);
+          render();
+          KXC.toast('已取消临时延迟');
+        } catch (e) {
+          if (e.message !== 'unauthorized') KXC.toast('取消失败: ' + e.message);
+        } finally { tcancel.disabled = false; }
+      });
+      tinfo.appendChild(tcancel);
+      card.appendChild(tinfo);
+    }
+
     var actions = el('div', 'row-actions');
     var saveBtn = el('button', 'primary', '保存');
     var resetBtn = el('button', 'danger', '清除配置');
@@ -186,8 +292,42 @@
     return card;
   }
 
+  function renderPresets() {
+    var box = $('#presetList');
+    box.innerHTML = '';
+    var list = (pageState && pageState.presets) || [];
+    if (!list.length) {
+      box.appendChild(el('div', 'empty', '还没有预设方案，填写上方表单后点击"保存预设"。'));
+      return;
+    }
+    list.forEach(function (pr) {
+      var row = el('div', 'preset-item');
+      var info = el('div', 'preset-info');
+      info.appendChild(el('strong', null, pr.name));
+      var disp = (pr.displayPingMs === null || pr.displayPingMs === undefined) ? '自动' : (pr.displayPingMs + 'ms');
+      info.appendChild(el('span', null, '延迟 ' + pr.delayMs + 'ms · 抖动 ' + pr.jitterMs + 'ms · 显示 ping ' + disp + ' · 模式 ' + pr.mode));
+      row.appendChild(info);
+      var del = el('button', 'danger', '删除');
+      del.addEventListener('click', async function () {
+        if (!confirm('确定删除预设"' + pr.name + '"吗？')) return;
+        del.disabled = true;
+        try {
+          pageState = await KXC.api('/api/presets?name=' + encodeURIComponent(pr.name), { method: 'DELETE' });
+          KXC.setState(pageState);
+          render();
+          KXC.toast('已删除预设');
+        } catch (e) {
+          if (e.message !== 'unauthorized') KXC.toast('删除失败: ' + e.message);
+        } finally { del.disabled = false; }
+      });
+      row.appendChild(del);
+      box.appendChild(row);
+    });
+  }
+
   function render() {
     if (!pageState) return;
+    renderPresets();
     renderLimits();
     var box = $('#players');
     box.innerHTML = '';
@@ -229,6 +369,36 @@
     } finally {
       btn.disabled = false;
     }
+  });
+
+  $('#presetSaveBtn').addEventListener('click', async function () {
+    var name = $('#presetName').value.trim();
+    if (!name) { KXC.toast('请填写预设名称'); return; }
+    var dispRaw = $('#presetDisplay').value.trim();
+    var payload = {
+      name: name,
+      delayMs: Math.floor(Number($('#presetDelay').value)),
+      jitterMs: Math.floor(Number($('#presetJitter').value)),
+      mode: $('#presetMode').value,
+      displayPingMs: dispRaw === '' ? null : Math.floor(Number(dispRaw))
+    };
+    if (!isFinite(payload.delayMs) || payload.delayMs < 0 || !isFinite(payload.jitterMs) || payload.jitterMs < 0) {
+      KXC.toast('延迟/抖动不合法'); return;
+    }
+    if (payload.displayPingMs !== null && (!isFinite(payload.displayPingMs) || payload.displayPingMs < 0)) {
+      KXC.toast('显示 ping 不合法'); return;
+    }
+    var btn = this;
+    btn.disabled = true;
+    try {
+      pageState = await KXC.api('/api/presets', { method: 'POST', body: JSON.stringify(payload) });
+      KXC.setState(pageState);
+      $('#presetName').value = '';
+      render();
+      KXC.toast('预设已保存');
+    } catch (e) {
+      if (e.message !== 'unauthorized') KXC.toast('保存预设失败: ' + e.message);
+    } finally { btn.disabled = false; }
   });
 
   KXC.boot(function (state) {

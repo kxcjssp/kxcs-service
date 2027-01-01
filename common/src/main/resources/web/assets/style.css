@@ -374,3 +374,60 @@ details.add summary { cursor: pointer; font-weight: 600; }
 .settings-save-row { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
 .settings-msg { color: var(--muted); font-size: 12px; margin-right: auto; }
 
+
+/* 0.3.9 新增：性能监控 / 备份恢复 / 审计日志 / 预设 / 批量操作 / 历史 */
+textarea {
+  width: 100%;
+  background: var(--muted-card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font: inherit;
+  outline: none;
+  resize: vertical;
+}
+textarea:focus { border-color: var(--accent); }
+.mono, code.mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.nowrap { white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.data-table th, .data-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.data-table th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+.data-table tr:hover td { background: var(--muted-card); }
+.audit-detail { word-break: break-word; max-width: 360px; }
+.pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.filter-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-top: 6px; }
+.filter-row .field { min-width: 150px; }
+.chart-card { margin-bottom: 14px; }
+.chart { width: 100%; height: 150px; display: block; margin-top: 8px; }
+.chart-grid { stroke: var(--border); stroke-width: 1; }
+.chart-axis { fill: var(--muted); font-size: 11px; }
+.diff-view { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--muted-card); font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; padding: 6px 0; margin-bottom: 10px; }
+.diff-line { padding: 1px 10px; white-space: pre-wrap; word-break: break-all; }
+.diff-add { background: color-mix(in srgb, var(--ok-bg) 80%, transparent); color: var(--ok); }
+.diff-del { background: color-mix(in srgb, var(--danger-bg) 80%, transparent); color: var(--danger); }
+.diff-same { color: var(--muted); }
+.preset-form { display: grid; grid-template-columns: 1.4fr repeat(4, 1fr) auto; gap: 10px; align-items: end; margin-top: 10px; }
+.preset-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.preset-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--muted-card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; flex-wrap: wrap; }
+.preset-info { display: flex; flex-direction: column; gap: 2px; }
+.preset-info span { color: var(--muted); font-size: 12px; }
+.inline-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.inline-row .label { color: var(--muted); font-size: 12px; align-self: center; }
+.inline-row .field { min-width: 110px; }
+.temp-info { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--ok-bg); color: var(--ok); font-size: 13px; flex-wrap: wrap; }
+.batch-row { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.batch-row .label { color: var(--muted); font-size: 12px; }
+.batch-list { display: flex; gap: 8px; flex-wrap: wrap; }
+.batch-item { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--muted-card); cursor: pointer; font-size: 13px; }
+.batch-item input { accent-color: var(--accent); }
+.history-panel { margin-top: 14px; }
+.num-edit { display: flex; align-items: center; gap: 8px; }
+.num-edit input { width: 100px; }
+.quick-cmds { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.quick-cmds button { padding: 3px 10px; font-size: 12px; border-radius: 999px; }
+.terminal-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.console-filter { width: 180px !important; }
+.token-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 10px; }
+.settings-group .panel-head { margin-bottom: 0; }

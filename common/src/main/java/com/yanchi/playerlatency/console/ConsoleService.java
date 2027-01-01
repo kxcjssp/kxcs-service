@@ -88,6 +88,12 @@ public final class ConsoleService {
         }
     }
 
+    public List<LogLine> allLines() {
+        synchronized (lock) {
+            return new ArrayList<>(lines);
+        }
+    }
+
     public long latestSeq() {
         synchronized (lock) {
             return nextSeq - 1;

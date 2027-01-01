@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>性能监控 · KXC's service 控制台</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>KXC's service 控制台</h1>
+      <p class="sub" id="serverInfo">与游戏共用端口 · 正在读取状态…</p>
+    </div>
+    <div class="top-actions">
+      <button id="refreshBtn" hidden>刷新</button>
+      <button id="reloadBtn" hidden>重载配置</button>
+      <button id="logoutBtn" hidden>更换令牌</button>
+    </div>
+  </header>
+  <nav class="pages">
+    <a href="/">状态</a>
+    <a href="/latency">延迟管理</a>
+    <a href="/players">玩家操作</a>
+    <a href="/permissions">权限管理</a>
+    <a href="/game">游戏配置</a>
+    <a href="/server">服务器配置</a>
+    <a href="/console">服务端终端</a>
+    <a href="/mods">模组管理</a>
+    <a href="/ops" class="active">性能监控</a>
+    <a href="/backups">备份恢复</a>
+    <a href="/audit">审计日志</a>
+    <a href="/settings">本模组设置</a>
+  </nav>
+  <section id="authPanel" class="card">
+    <h2>输入访问令牌</h2>
+    <p>令牌在服务器启动日志里打印，也可在 config/player-latency.json 的 webToken 查看。</p>
+    <div class="auth-row">
+      <input id="tokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="webToken">
+      <button id="connectBtn" class="primary">连接</button>
+    </div>
+    <div class="msg" id="authMsg"></div>
+  </section>
+  <main id="app" hidden>
+<section class="card hero">
+      <div class="hero-head">
+        <div>
+          <div class="hero-title">性能监控 <span class="hot-badge">每秒采样</span></div>
+          <div class="hero-desc" id="opsLatest">正在读取性能指标…</div>
+        </div>
+        <button id="opsRefreshBtn" type="button">刷新</button>
+      </div>
+      <div class="dash-grid" id="opsStats"></div>
+    </section>
+    <section class="card chart-card">
+      <div class="panel-title">TPS（最近 5 分钟）</div>
+      <svg id="tpsChart" class="chart" preserveAspectRatio="none"></svg>
+    </section>
+    <section class="card chart-card">
+      <div class="panel-title">MSPT（每 tick 平均耗时，毫秒）</div>
+      <svg id="msptChart" class="chart" preserveAspectRatio="none"></svg>
+    </section>
+    <section class="card chart-card">
+      <div class="panel-title">内存占用（MB）</div>
+      <svg id="memChart" class="chart" preserveAspectRatio="none"></svg>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = KXC.$;
+  var el = KXC.el;
+  var timer = null;
+
+  function fmtUptime(sec) {
+    sec = Math.floor(Number(sec) || 0);
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return (h > 0 ? h + ' 小时 ' : '') + m + ' 分 ' + s + ' 秒';
+  }
+
+  function drawLine(svg, values, maxValue, color, unit) {
+    var w = 600, h = 150, pad = 24;
+    var ns = 'http://www.w3.org/2000/svg';
+    svg.innerHTML = '';
+    svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+    function line(x1, y1, x2, y2, cls) {
+      var l = document.createElementNS(ns, 'line');
+      l.setAttribute('x1', x1); l.setAttribute('y1', y1);
+      l.setAttribute('x2', x2); l.setAttribute('y2', y2);
+      l.setAttribute('class', cls || 'chart-grid');
+      svg.appendChild(l);
+    }
+    line(pad, pad, w - 4, pad, 'chart-grid');
+    line(pad, h / 2, w - 4, h / 2, 'chart-grid');
+    line(pad, h - pad, w - 4, h - pad, 'chart-grid');
+    var top = document.createElementNS(ns, 'text');
+    top.setAttribute('x', 2); top.setAttribute('y', pad + 4); top.setAttribute('class', 'chart-axis');
+    top.textContent = maxValue + unit;
+    svg.appendChild(top);
+    if (!values.length) {
+      var t = document.createElementNS(ns, 'text');
+      t.setAttribute('x', w / 2 - 40); t.setAttribute('y', h / 2);
+      t.setAttribute('class', 'chart-axis');
+      t.textContent = '采样中…';
+      svg.appendChild(t);
+      return;
+    }
+    var n = values.length;
+    var pts = [];
+    for (var i = 0; i < n; i++) {
+      var x = pad + (n === 1 ? 0 : (i / (n - 1)) * (w - pad - 6));
+      var ratio = Math.max(0, Math.min(1, values[i] / maxValue));
+      var y = (h - pad) - ratio * (h - pad - pad);
+      pts.push(x.toFixed(1) + ',' + y.toFixed(1));
+    }
+    var poly = document.createElementNS(ns, 'polyline');
+    poly.setAttribute('points', pts.join(' '));
+    poly.setAttribute('fill', 'none');
+    poly.setAttribute('stroke', color);
+    poly.setAttribute('stroke-width', '2');
+    svg.appendChild(poly);
+  }
+
+  function render(data) {
+    var latest = data.latest;
+    var samples = data.samples || [];
+    var box = $('#opsStats');
+    box.innerHTML = '';
+    var stats = latest ? [
+      ['TPS', latest.tps.toFixed(2)],
+      ['MSPT', latest.mspt.toFixed(2) + ' ms'],
+      ['内存占用', latest.usedMb.toFixed(0) + ' / ' + latest.maxMb.toFixed(0) + ' MB'],
+      ['在线玩家', String(latest.online)],
+      ['运行时长', fmtUptime(data.uptimeSeconds)],
+      ['采样点数', String(samples.length)]
+    ] : [['TPS', '采样中…'], ['MSPT', '采样中…'], ['内存占用', '采样中…'], ['在线玩家', '0'], ['运行时长', fmtUptime(data.uptimeSeconds)], ['采样点数', '0']];
+    stats.forEach(function (it) {
+      var d = el('div', 'dash-stat');
+      d.appendChild(el('span', null, it[0]));
+      d.appendChild(el('strong', null, it[1]));
+      box.appendChild(d);
+    });
+    drawLine($('#tpsChart'), samples.map(function (s) { return s.tps; }), 20, '#2f9e44', ' 20');
+    drawLine($('#msptChart'), samples.map(function (s) { return s.mspt; }), 50, '#2563eb', ' 50ms');
+    drawLine($('#memChart'), samples.map(function (s) { return s.usedMb; }), Math.max(1, latest ? latest.maxMb : 1), '#d97706', ' ' + (latest ? latest.maxMb.toFixed(0) : '') + 'MB');
+    var latestBox = $('#opsLatest');
+    if (latest) {
+      latestBox.textContent = '最近采样时间：' + new Date(latest.time).toLocaleTimeString();
+    } else {
+      latestBox.textContent = '正在等待第一个 1 秒采样窗口…（由服务端主线程 tick 统计）';
+    }
+  }
+
+  async function load() {
+    try {
+      var data = await KXC.api('/api/metrics');
+      render(data);
+    } catch (e) {
+      if (e.message !== 'unauthorized') $('#opsLatest').textContent = '读取性能指标失败：' + e.message;
+    }
+  }
+
+  function start() {
+    if (timer) return;
+    load();
+    timer = setInterval(function () {
+      if ($('#app').hidden) return;
+      load();
+    }, 2000);
+  }
+  function stop() { if (timer) { clearInterval(timer); timer = null; } }
+  KXC.setStop(stop);
+  $('#opsRefreshBtn').addEventListener('click', function () { load(); KXC.toast('已刷新'); });
+  KXC.boot(function () { start(); });
+})();
+</script>
+</body>
+</html>

@@ -29,6 +29,9 @@
     <a href="/server">服务器配置</a>
     <a href="/console">服务端终端</a>
     <a href="/mods">模组管理</a>
+    <a href="/ops">性能监控</a>
+    <a href="/backups">备份恢复</a>
+    <a href="/audit">审计日志</a>
     <a href="/settings">本模组设置</a>
   </nav>
   <section id="authPanel" class="card">
@@ -50,6 +53,11 @@
         <div class="btn-row">
           <button id="permReloadBtn" type="button">重载权限配置</button>
           <button id="permRefreshBtn" type="button">刷新命令列表</button>
+          <button id="permExportBtn" type="button">导出模板</button>
+          <button id="permImportBtn" type="button">导入模板</button>
+          <input id="permImportFile" type="file" accept=".json,application/json" hidden>
+          <button id="permCopyBtn" type="button">复制玩家权限</button>
+          <button id="permResetBtn" class="danger" type="button">恢复默认模板</button>
         </div>
       </div>
       <div class="perm-status">
@@ -471,6 +479,68 @@
         KXC.toast('命令列表已刷新');
       } catch (e) {
         if (e.message !== 'unauthorized') KXC.toast('刷新命令失败: ' + e.message);
+      }
+    });
+
+    $('#permExportBtn').addEventListener('click', async function () {
+      try {
+        var data = await KXC.api('/api/permissions/export');
+        var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'kxcs-permissions-templates.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        KXC.toast('模板已导出');
+      } catch (e) {
+        if (e.message !== 'unauthorized') KXC.toast('导出失败: ' + e.message);
+      }
+    });
+    $('#permImportBtn').addEventListener('click', function () { $('#permImportFile').click(); });
+    $('#permImportFile').addEventListener('change', async function () {
+      var file = this.files && this.files[0];
+      this.value = '';
+      if (!file) return;
+      try {
+        var text = await file.text();
+        var obj = JSON.parse(text);
+        var levels = obj && obj.levels ? obj.levels : obj;
+        if (!levels || typeof levels !== 'object') throw new Error('文件中没有 levels 对象');
+        await post({ action: 'import_templates', levels: levels });
+        initLevelDraft(currentLevel);
+        renderAll();
+        KXC.toast('模板已导入');
+      } catch (e) {
+        if (e.message !== 'unauthorized') KXC.toast('导入失败: ' + e.message);
+      }
+    });
+    $('#permCopyBtn').addEventListener('click', async function () {
+      var from = window.prompt('来源玩家名称（需已有权限配置）:');
+      if (!from) return;
+      var to = window.prompt('目标玩家名称:');
+      if (!to) return;
+      try {
+        await post({ action: 'copy_player', fromName: from.trim(), toName: to.trim() });
+        initPlayerDraft();
+        renderPlayerSelect();
+        renderAll();
+        KXC.toast('已复制玩家权限配置');
+      } catch (e) {
+        if (e.message !== 'unauthorized') KXC.toast('复制失败: ' + e.message);
+      }
+    });
+    $('#permResetBtn').addEventListener('click', async function () {
+      if (!window.confirm('确定清空全部等级模板规则并恢复默认（跟随原版）吗？玩家单独覆盖不受影响。')) return;
+      try {
+        await post({ action: 'reset_templates' });
+        initLevelDraft(currentLevel);
+        renderAll();
+        KXC.toast('已恢复默认等级模板');
+      } catch (e) {
+        if (e.message !== 'unauthorized') KXC.toast('恢复失败: ' + e.message);
       }
     });
 

@@ -29,6 +29,9 @@
     <a href="/server">服务器配置</a>
     <a href="/console">服务端终端</a>
     <a href="/mods">模组管理</a>
+    <a href="/ops">性能监控</a>
+    <a href="/backups">备份恢复</a>
+    <a href="/audit">审计日志</a>
     <a href="/settings">本模组设置</a>
   </nav>
   <section id="authPanel" class="card">
@@ -45,11 +48,18 @@
       <div class="panel-head">
         <div>
           <div class="panel-title">游戏配置 <span class="hot-badge">热生效</span> <span class="rules-summary" id="rulesSummary"></span></div>
-          <div class="panel-desc">开关会立即应用到当前世界并写入存档，无需重启；仅列出布尔型游戏规则（Gamerule）。</div>
+          <div class="panel-desc">修改会立即应用到当前世界并写入存档，无需重启；包含布尔型开关与数值型游戏规则（Gamerule）。</div>
         </div>
         <button id="rulesRefreshBtn" type="button">刷新规则</button>
       </div>
       <div class="rules-groups" id="rulesGroups"></div>
+      <div class="panel-head" style="margin-top:22px">
+        <div>
+          <div class="panel-title">数值型游戏规则 <span class="hot-badge">热生效</span></div>
+          <div class="panel-desc">修改数值后点击“保存”，立即通过原版 gamerule 命令生效并写入存档。</div>
+        </div>
+      </div>
+      <div class="rules-groups" id="numbersGroups"></div>
     </section>
   </main>
 </div>
@@ -62,6 +72,51 @@
   var el = KXC.el;
 
   var gameRules = [];
+  var gameNumbers = [];
+
+  function renderNumbers() {
+    var box = $('#numbersGroups');
+    box.innerHTML = '';
+    if (!gameNumbers.length) {
+      box.appendChild(el('div', 'rules-empty', '当前版本没有可显示的数值型游戏规则。'));
+      return;
+    }
+    var grid = el('div', 'rules-grid');
+    gameNumbers.forEach(function (r) {
+      var row = el('div', 'rule-row');
+      var info = el('div', 'rule-info');
+      info.appendChild(el('div', 'rule-label', r.label || r.id));
+      info.appendChild(el('div', 'rule-id', r.id));
+      row.appendChild(info);
+      var wrap = el('div', 'num-edit');
+      var input = document.createElement('input');
+      input.type = 'number';
+      input.step = '1';
+      input.value = String(r.value);
+      wrap.appendChild(input);
+      var btn = el('button', 'primary', '保存');
+      btn.addEventListener('click', async function () {
+        var v = Math.floor(Number(input.value));
+        if (!isFinite(v)) { KXC.toast('请输入整数'); return; }
+        btn.disabled = true;
+        try {
+          var data = await KXC.api('/api/gamerules', { method: 'POST', body: JSON.stringify({ id: r.id, value: v }) });
+          gameRules = (data && data.rules) || [];
+          gameNumbers = (data && data.numbers) || [];
+          renderGameRules();
+          renderNumbers();
+          KXC.toast('已更新：' + (r.label || r.id) + ' = ' + v);
+        } catch (e) {
+          if (e.message !== 'unauthorized') KXC.toast('修改失败: ' + e.message);
+          btn.disabled = false;
+        }
+      });
+      wrap.appendChild(btn);
+      row.appendChild(wrap);
+      grid.appendChild(row);
+    });
+    box.appendChild(grid);
+  }
 
   function renderGameRules() {
     var box = $('#rulesGroups');
@@ -125,7 +180,9 @@
     try {
       var data = await KXC.api('/api/gamerules');
       gameRules = (data && data.rules) || [];
+      gameNumbers = (data && data.numbers) || [];
       renderGameRules();
+      renderNumbers();
       if (notify) KXC.toast('游戏规则已刷新');
     } catch (e) {
       if (e.message === 'unauthorized') return;

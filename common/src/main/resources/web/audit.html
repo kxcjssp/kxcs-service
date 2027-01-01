@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>审计日志 · KXC's service 控制台</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>KXC's service 控制台</h1>
+      <p class="sub" id="serverInfo">与游戏共用端口 · 正在读取状态…</p>
+    </div>
+    <div class="top-actions">
+      <button id="refreshBtn" hidden>刷新</button>
+      <button id="reloadBtn" hidden>重载配置</button>
+      <button id="logoutBtn" hidden>更换令牌</button>
+    </div>
+  </header>
+  <nav class="pages">
+    <a href="/">状态</a>
+    <a href="/latency">延迟管理</a>
+    <a href="/players">玩家操作</a>
+    <a href="/permissions">权限管理</a>
+    <a href="/game">游戏配置</a>
+    <a href="/server">服务器配置</a>
+    <a href="/console">服务端终端</a>
+    <a href="/mods">模组管理</a>
+    <a href="/ops">性能监控</a>
+    <a href="/backups">备份恢复</a>
+    <a href="/audit" class="active">审计日志</a>
+    <a href="/settings">本模组设置</a>
+  </nav>
+  <section id="authPanel" class="card">
+    <h2>输入访问令牌</h2>
+    <p>令牌在服务器启动日志里打印，也可在 config/player-latency.json 的 webToken 查看。</p>
+    <div class="auth-row">
+      <input id="tokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="webToken">
+      <button id="connectBtn" class="primary">连接</button>
+    </div>
+    <div class="msg" id="authMsg"></div>
+  </section>
+  <main id="app" hidden>
+<section class="card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">审计日志 <span class="hot-badge">持久化</span></div>
+          <div class="panel-desc">记录通过 Web 控制台执行的关键操作（终端命令、玩家操作、配置修改、令牌更换、备份恢复等），保存于 <span class="mono">config/.kxcs-audit/audit.jsonl</span>。</div>
+        </div>
+        <button id="auditRefreshBtn" type="button">刷新</button>
+      </div>
+      <div class="filter-row">
+        <label class="field">
+          <span class="label">分类</span>
+          <select id="auditCategory">
+            <option value="">全部</option>
+            <option value="安全">安全</option>
+            <option value="玩家操作">玩家操作</option>
+            <option value="服务端终端">服务端终端</option>
+            <option value="服务器配置">服务器配置</option>
+            <option value="游戏配置">游戏配置</option>
+            <option value="模组管理">模组管理</option>
+            <option value="权限管理">权限管理</option>
+            <option value="延迟管理">延迟管理</option>
+            <option value="备份恢复">备份恢复</option>
+          </select>
+        </label>
+        <label class="field" style="flex:1">
+          <span class="label">搜索（操作 / 目标 / 详情 / 来源）</span>
+          <input id="auditSearch" type="text" placeholder="输入关键字搜索" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+      <div class="panel-desc" id="auditCount" style="margin:10px 0 6px"></div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>时间</th><th>分类</th><th>来源</th><th>操作</th><th>目标</th><th>详情</th></tr></thead>
+          <tbody id="auditBody"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button id="auditPrev" type="button">上一页</button>
+        <span id="auditPage"></span>
+        <button id="auditNext" type="button">下一页</button>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = KXC.$;
+  var el = KXC.el;
+  var page = 0;
+  var pageSize = 50;
+  var total = 0;
+
+  function fmtTime(t) {
+    if (!t) return '';
+    try { var d = new Date(t); return isNaN(d.getTime()) ? t : d.toLocaleString(); } catch (e) { return t; }
+  }
+
+  function render(data) {
+    total = data.total || 0;
+    var list = data.entries || [];
+    var tb = $('#auditBody');
+    tb.innerHTML = '';
+    $('#auditCount').textContent = '共 ' + total + ' 条记录';
+    if (!list.length) {
+      var tr = document.createElement('tr');
+      var td = el('td', 'empty', '暂无匹配的审计记录。');
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tb.appendChild(tr);
+    } else {
+      list.forEach(function (e) {
+        var tr = document.createElement('tr');
+        tr.appendChild(el('td', 'nowrap', fmtTime(e.time)));
+        var tdCat = el('td');
+        tdCat.appendChild(el('span', 'badge off', e.category || ''));
+        tr.appendChild(tdCat);
+        tr.appendChild(el('td', 'nowrap', e.actor || ''));
+        tr.appendChild(el('td', 'nowrap', e.action || ''));
+        var tdT = el('td');
+        tdT.appendChild(el('code', 'mono', e.target || ''));
+        tr.appendChild(tdT);
+        tr.appendChild(el('td', 'audit-detail', e.detail || ''));
+        tb.appendChild(tr);
+      });
+    }
+    var pages = Math.max(1, Math.ceil(total / pageSize));
+    if (page >= pages) page = pages - 1;
+    $('#auditPage').textContent = '第 ' + (page + 1) + ' / ' + pages + ' 页';
+    $('#auditPrev').disabled = page <= 0;
+    $('#auditNext').disabled = page >= pages - 1;
+  }
+
+  async function load() {
+    var q = $('#auditSearch').value.trim();
+    var cat = $('#auditCategory').value;
+    var url = '/api/audit?offset=' + (page * pageSize) + '&limit=' + pageSize
+      + '&q=' + encodeURIComponent(q) + '&category=' + encodeURIComponent(cat);
+    try {
+      var data = await KXC.api(url);
+      render(data);
+    } catch (e) {
+      if (e.message !== 'unauthorized') $('#auditCount').textContent = '读取失败：' + e.message;
+    }
+  }
+
+  var debounce = null;
+  function reloadFirst() { page = 0; load(); }
+  $('#auditSearch').addEventListener('input', function () {
+    clearTimeout(debounce);
+    debounce = setTimeout(reloadFirst, 250);
+  });
+  $('#auditCategory').addEventListener('change', reloadFirst);
+  $('#auditRefreshBtn').addEventListener('click', function () { load(); KXC.toast('已刷新'); });
+  $('#auditPrev').addEventListener('click', function () { if (page > 0) { page--; load(); } });
+  $('#auditNext').addEventListener('click', function () { page++; load(); });
+  KXC.boot(function () { load(); });
+})();
+</script>
+</body>
+</html>

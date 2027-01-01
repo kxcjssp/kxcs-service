@@ -162,6 +162,19 @@ public final class ConfigManager {
         return list;
     }
 
+    public synchronized int sessionTimeoutMinutes() {
+        return config.sessionTimeoutMinutes;
+    }
+
+    public synchronized void setToken(String token) {
+        config.webToken = token == null ? "" : token;
+        save();
+    }
+
+    public static String generateToken() {
+        return randomToken();
+    }
+
     private static String randomToken() {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 16);
     }

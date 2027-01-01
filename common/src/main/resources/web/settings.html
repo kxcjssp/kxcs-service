@@ -29,6 +29,9 @@
     <a href="/server">服务器配置</a>
     <a href="/console">服务端终端</a>
     <a href="/mods">模组管理</a>
+    <a href="/ops">性能监控</a>
+    <a href="/backups">备份恢复</a>
+    <a href="/audit">审计日志</a>
     <a href="/settings" class="active">本模组设置</a>
   </nav>
   <section id="authPanel" class="card">
@@ -110,6 +113,24 @@
         </div>
       </div>
 
+      <div class="settings-group">
+        <div class="settings-group-title">会话与访问令牌</div>
+        <div class="settings-grid">
+          <label class="field">
+            <span class="label">会话空闲超时（分钟，0 表示不过期；默认 120）</span>
+            <input id="cfgSessionTimeout" type="number" min="0" max="10080" step="1">
+          </label>
+        </div>
+        <div class="token-row">
+          <label class="field" style="flex:1">
+            <span class="label">更换访问令牌（留空自动生成；8~64 位字母数字或 _ @ # . -）</span>
+            <input id="cfgNewToken" type="text" autocomplete="off" spellcheck="false" placeholder="留空自动生成 16 位随机令牌">
+          </label>
+          <button id="rotateTokenBtn" class="danger" type="button">更换令牌</button>
+        </div>
+        <div class="panel-desc" id="tokenMsg" style="margin-top:8px">更换后立即生效，旧令牌随即失效，当前浏览器会自动切换为新令牌；令牌值不会写入审计日志。</div>
+      </div>
+
       <div class="settings-save-row">
         <span class="settings-msg" id="settingsMsg"></span>
         <button id="settingsSaveBtn" class="primary" type="button">保存设置</button>
@@ -136,6 +157,7 @@
     $('#cfgConsoleEnabled').checked = !!data.consoleEnabled;
     $('#cfgConsoleAllowRemote').checked = !!data.consoleAllowRemote;
     $('#cfgExperimentalFeatures').checked = !!data.experimentalFeatures;
+    $('#cfgSessionTimeout').value = data.sessionTimeoutMinutes !== undefined && data.sessionTimeoutMinutes !== null ? data.sessionTimeoutMinutes : 120;
     $('#settingsMsg').textContent = '当前版本 ' + (data.version || '') + ' · 配置文件：' + (data.configFile || 'config/player-latency.json');
   }
 
@@ -162,7 +184,8 @@
       webEnabled: $('#cfgWebEnabled').checked,
       consoleEnabled: $('#cfgConsoleEnabled').checked,
       consoleAllowRemote: $('#cfgConsoleAllowRemote').checked,
-      experimentalFeatures: $('#cfgExperimentalFeatures').checked
+      experimentalFeatures: $('#cfgExperimentalFeatures').checked,
+      sessionTimeoutMinutes: Math.floor(Number($('#cfgSessionTimeout').value))
     };
     if (current && current.webEnabled && !payload.webEnabled) {
       if (!window.confirm('关闭 Web 控制台后，本页面也将无法访问，需要手动编辑 config/player-latency.json 才能恢复。确定继续？')) {
@@ -181,6 +204,27 @@
       if (e.message !== 'unauthorized') {
         $('#settingsMsg').textContent = '保存失败：' + e.message;
         KXC.toast('保存失败：' + e.message);
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#rotateTokenBtn').addEventListener('click', async function () {
+    var btn = this;
+    var custom = $('#cfgNewToken').value.trim();
+    if (!window.confirm('更换令牌后当前令牌立即失效，需要使用新令牌重新登录。确定继续？')) return;
+    btn.disabled = true;
+    try {
+      var data = await KXC.api('/api/settings/token', { method: 'POST', body: JSON.stringify({ token: custom }) });
+      KXC.setToken(data.token);
+      $('#cfgNewToken').value = '';
+      $('#tokenMsg').textContent = '新访问令牌：' + data.token + '（已自动写入当前浏览器，请妥善保存到安全位置）';
+      KXC.toast('令牌已更换');
+    } catch (e) {
+      if (e.message !== 'unauthorized') {
+        $('#tokenMsg').textContent = '更换失败：' + e.message;
+        KXC.toast('更换失败：' + e.message);
       }
     } finally {
       btn.disabled = false;

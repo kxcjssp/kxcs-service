@@ -28,6 +28,11 @@ public final class GameRulesService {
     public record Entry(String id, String label, String group, boolean value) {
     }
 
+    public record NumberEntry(String id, String label, String group, int value) {
+    }
+
+    private static final Map<String, String[]> NUMBER_META = buildNumberMeta();
+
     private static final Map<String, String[]> META = buildMeta();
 
     private final Platform platform;
@@ -78,6 +83,144 @@ public final class GameRulesService {
                 out.add(new Entry(id, id, "其他", values.get(id)));
             }
             return out;
+        }
+    }
+
+    /** 读取当前世界的数值型游戏规则 */
+    public List<NumberEntry> listNumbers() {
+        synchronized (lock) {
+            Object rules = platform.gameRulesHandle();
+            if (rules == null) {
+                return List.of();
+            }
+            Map<String, Integer> values = new LinkedHashMap<>();
+            try {
+                Method available = findMethod(rules.getClass(), "availableRules", 0);
+                if (available != null && Stream.class.isAssignableFrom(available.getReturnType())) {
+                    collectModernNumbers(rules, available, values);
+                } else {
+                    collectLegacyNumbers(rules, values);
+                }
+            } catch (Throwable ignored) {
+            }
+            List<NumberEntry> out = new ArrayList<>();
+            Set<String> used = new HashSet<>();
+            for (Map.Entry<String, String[]> meta : NUMBER_META.entrySet()) {
+                String id = meta.getKey();
+                Integer value = values.get(id);
+                if (value != null) {
+                    out.add(new NumberEntry(id, meta.getValue()[0], meta.getValue()[1], value));
+                    used.add(id);
+                }
+            }
+            List<String> unknown = new ArrayList<>();
+            for (String id : values.keySet()) {
+                if (!used.contains(id)) {
+                    unknown.add(id);
+                }
+            }
+            Collections.sort(unknown);
+            for (String id : unknown) {
+                out.add(new NumberEntry(id, id, "其他", values.get(id)));
+            }
+            return out;
+        }
+    }
+
+    /** 热修改数值型游戏规则 */
+    public void setNumber(String id, int value) {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("规则名称不能为空");
+        }
+        boolean exists = false;
+        for (NumberEntry e : listNumbers()) {
+            if (e.id().equals(id)) {
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) {
+            throw new IllegalArgumentException("未知或不可修改的数值规则: " + id);
+        }
+        if (value < -1000000 || value > 1000000000) {
+            throw new IllegalArgumentException("数值超出允许范围");
+        }
+        CompletableFuture<Boolean> future = platform.executeServerCommand("gamerule " + id + " " + value);
+        try {
+            future.get(8, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new IllegalStateException("执行游戏规则修改超时或失败: " + id);
+        }
+    }
+
+    private void collectModernNumbers(Object rules, Method available, Map<String, Integer> out) throws Exception {
+        Method getId = findMethodByName(rules.getClass().getClassLoader(), "net.minecraft.world.level.gamerules.GameRule", "id", 0);
+        Method getValueClass = findMethodByName(rules.getClass().getClassLoader(), "net.minecraft.world.level.gamerules.GameRule", "valueClass", 0);
+        if (getId == null || getValueClass == null) {
+            return;
+        }
+        Method get = findMethod(rules.getClass(), "get", 1);
+        if (get == null) {
+            return;
+        }
+        Object streamObj = available.invoke(rules);
+        if (!(streamObj instanceof Stream<?> stream)) {
+            return;
+        }
+        Iterator<?> it = stream.iterator();
+        while (it.hasNext()) {
+            Object rule = it.next();
+            if (rule == null) {
+                continue;
+            }
+            Object vc = getValueClass.invoke(rule);
+            if (vc != Integer.class && vc != int.class) {
+                continue;
+            }
+            String id = String.valueOf(getId.invoke(rule));
+            Object v = get.invoke(rules, rule);
+            if (v instanceof Number n) {
+                out.put(id, n.intValue());
+            }
+        }
+    }
+
+    private void collectLegacyNumbers(Object rules, Map<String, Integer> out) {
+        Method intGet = findMethod(rules.getClass(), "getInt", 1);
+        if (intGet == null) {
+            intGet = findMethodByName(rules.getClass().getClassLoader(), rules.getClass().getName(), "m_46209_", 1);
+        }
+        if (intGet == null) {
+            intGet = findMethodByName(rules.getClass().getClassLoader(), rules.getClass().getName(), "method_46209", 1);
+        }
+        if (intGet == null) {
+            return;
+        }
+        for (Field f : rules.getClass().getFields()) {
+            if (!Modifier.isStatic(f.getModifiers())) {
+                continue;
+            }
+            Object key;
+            try {
+                key = f.get(null);
+            } catch (Throwable ignored) {
+                continue;
+            }
+            if (key == null) {
+                continue;
+            }
+            String id = key.toString();
+            if (id == null || id.isEmpty() || out.containsKey(id)) {
+                continue;
+            }
+            try {
+                Object v = intGet.invoke(rules, key);
+                if (v instanceof Number n) {
+                    out.put(id, n.intValue());
+                }
+            } catch (Throwable ignored) {
+                // 布尔规则或其他类型规则，跳过
+            }
         }
     }
 
@@ -261,6 +404,23 @@ public final class GameRulesService {
         meta(m, "鞘翅移动检查", "移动与限制", "disableElytraMovementCheck", "elytra_movement_check");
         meta(m, "玩家移动检查", "移动与限制", "player_movement_check");
         meta(m, "启用刷怪笼", "移动与限制", "spawner_blocks_work");
+        return m;
+    }
+
+    private static Map<String, String[]> buildNumberMeta() {
+        Map<String, String[]> m = new LinkedHashMap<>();
+        meta(m, "随机刻速度", "世界与时间", "randomTickSpeed", "random_tick_speed");
+        meta(m, "出生点保护半径", "玩家与生存", "spawnRadius", "respawn_radius");
+        meta(m, "实体挤压上限", "生物与生成", "maxEntityCramming", "max_entity_cramming");
+        meta(m, "最大连锁命令数", "命令与信息", "maxCommandChainLength", "max_command_sequence_length");
+        meta(m, "最大命令分支数", "命令与信息", "maxCommandForkCount", "max_command_forks");
+        meta(m, "命令方块修改方块上限", "命令与信息", "commandModificationBlockLimit", "max_block_modifications");
+        meta(m, "睡眠玩家百分比", "玩家与生存", "playersSleepingPercentage", "players_sleeping_percentage");
+        meta(m, "积雪高度", "世界与时间", "snowAccumulationHeight", "max_snow_accumulation_height");
+        meta(m, "火焰蔓延半径", "世界与时间", "fireSpreadRadius", "fire_spread_radius_around_player");
+        meta(m, "矿车最大速度", "移动与限制", "minecartMaxSpeed", "minecart_max_speed");
+        meta(m, "下界传送门冷却（创造）", "移动与限制", "playersNetherPortalCreativeDelay", "players_nether_portal_creative_delay");
+        meta(m, "下界传送门冷却（默认）", "移动与限制", "playersNetherPortalDefaultDelay", "players_nether_portal_default_delay");
         return m;
     }
 

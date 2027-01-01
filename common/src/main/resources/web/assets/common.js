@@ -100,7 +100,7 @@
     var data = null;
     try { data = await res.json(); } catch (e) { data = null; }
     if (res.status === 401) {
-      showAuth('令牌无效或未填写');
+      showAuth((data && data.error) || '令牌无效或未填写');
       throw new Error('unauthorized');
     }
     if (!res.ok || (data && data.ok === false)) {
@@ -164,6 +164,30 @@
     });
   }
 
+  async function download(path, filename) {
+    var headers = {};
+    if (token) headers['X-Token'] = token;
+    var res = await fetch(path, { headers: headers, cache: 'no-store' });
+    if (res.status === 401) {
+      showAuth('令牌无效或会话已过期');
+      throw new Error('unauthorized');
+    }
+    if (!res.ok) {
+      var msg = 'HTTP ' + res.status;
+      try { var d = await res.json(); if (d && d.error) msg = d.error; } catch (e) {}
+      throw new Error(msg);
+    }
+    var blob = await res.blob();
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'download.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
   function boot(init) {
     currentInit = init;
     bindHandlers();
@@ -177,6 +201,7 @@
     api: api,
     boot: boot,
     refresh: refresh,
+    download: download,
     setStop: function (fn) { stopFn = fn; },
     getToken: getToken,
     setToken: setToken,

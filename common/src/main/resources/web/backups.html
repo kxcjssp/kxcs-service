@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>备份恢复 · KXC's service 控制台</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>KXC's service 控制台</h1>
+      <p class="sub" id="serverInfo">与游戏共用端口 · 正在读取状态…</p>
+    </div>
+    <div class="top-actions">
+      <button id="refreshBtn" hidden>刷新</button>
+      <button id="reloadBtn" hidden>重载配置</button>
+      <button id="logoutBtn" hidden>更换令牌</button>
+    </div>
+  </header>
+  <nav class="pages">
+    <a href="/">状态</a>
+    <a href="/latency">延迟管理</a>
+    <a href="/players">玩家操作</a>
+    <a href="/permissions">权限管理</a>
+    <a href="/game">游戏配置</a>
+    <a href="/server">服务器配置</a>
+    <a href="/console">服务端终端</a>
+    <a href="/mods">模组管理</a>
+    <a href="/ops">性能监控</a>
+    <a href="/backups" class="active">备份恢复</a>
+    <a href="/audit">审计日志</a>
+    <a href="/settings">本模组设置</a>
+  </nav>
+  <section id="authPanel" class="card">
+    <h2>输入访问令牌</h2>
+    <p>令牌在服务器启动日志里打印，也可在 config/player-latency.json 的 webToken 查看。</p>
+    <div class="auth-row">
+      <input id="tokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="webToken">
+      <button id="connectBtn" class="primary">连接</button>
+    </div>
+    <div class="msg" id="authMsg"></div>
+  </section>
+  <main id="app" hidden>
+<section class="card">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">备份恢复 <span class="hot-badge">自动备份</span></div>
+          <div class="panel-desc">列出 <span class="mono">config/.kxcs-backups/</span> 中由本模组自动生成的 server.properties 与模组配置备份，可查看差异并一键回滚；恢复前会先备份当前文件。</div>
+        </div>
+        <button id="backupsRefreshBtn" type="button">刷新列表</button>
+      </div>
+      <div class="filter-row">
+        <label class="field">
+          <span class="label">类型</span>
+          <select id="backupKind">
+            <option value="">全部</option>
+            <option value="server">server.properties</option>
+            <option value="config">模组配置</option>
+          </select>
+        </label>
+        <label class="field" style="flex:1">
+          <span class="label">搜索目标文件</span>
+          <input id="backupSearch" type="text" placeholder="输入文件名关键字筛选" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+      <div class="panel-desc" id="backupCount" style="margin:10px 0 6px"></div>
+      <div id="backupList"></div>
+      <div class="msg" id="backupMsg"></div>
+    </section>
+    <section class="card" id="diffPanel" hidden style="margin-top:14px">
+      <div class="panel-head">
+        <div class="panel-title" id="diffTitle">差异</div>
+        <button id="diffCloseBtn" type="button">关闭</button>
+      </div>
+      <div class="panel-desc" style="margin-bottom:8px">左侧 - 为备份中的行，+ 为当前文件新增的行。恢复后需重启服务端或对应模组生效。</div>
+      <div id="diffBody"></div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/assets/common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = KXC.$;
+  var el = KXC.el;
+  var all = [];
+  var currentDiff = null;
+
+  function fmtTime(ms) {
+    try { return new Date(ms).toLocaleString(); } catch (e) { return String(ms); }
+  }
+  function fmtSize(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1024 / 1024).toFixed(2) + ' MB';
+  }
+  function kindLabel(k) { return k === 'server' ? 'server.properties' : '模组配置'; }
+
+  function renderList() {
+    var kind = $('#backupKind').value;
+    var q = ($('#backupSearch').value || '').trim().toLowerCase();
+    var box = $('#backupList');
+    box.innerHTML = '';
+    var list = all.filter(function (b) {
+      if (kind && b.kind !== kind) return false;
+      if (q && b.target.toLowerCase().indexOf(q) < 0 && b.name.toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    $('#backupCount').textContent = '共 ' + all.length + ' 个备份' + (list.length !== all.length ? '，筛选后 ' + list.length + ' 个' : '');
+    if (!list.length) {
+      box.appendChild(el('div', 'empty', all.length ? '没有符合筛选条件的备份。' : '暂无备份。在「服务器配置」保存或编辑模组配置时会自动生成备份。'));
+      return;
+    }
+    var table = el('table', 'data-table');
+    var thead = document.createElement('thead');
+    var hr = document.createElement('tr');
+    ['时间', '类型', '目标文件', '大小', '操作'].forEach(function (t) { hr.appendChild(el('th', null, t)); });
+    thead.appendChild(hr);
+    table.appendChild(thead);
+    var tb = document.createElement('tbody');
+    list.forEach(function (b) {
+      var tr = document.createElement('tr');
+      tr.appendChild(el('td', null, fmtTime(b.modifiedAt)));
+      var tdKind = el('td');
+      tdKind.appendChild(el('span', 'badge ' + (b.kind === 'server' ? 'on' : 'off'), kindLabel(b.kind)));
+      tr.appendChild(tdKind);
+      var tdTarget = el('td');
+      tdTarget.appendChild(el('code', 'mono', b.target));
+      tr.appendChild(tdTarget);
+      tr.appendChild(el('td', null, fmtSize(b.size)));
+      var tdAct = el('td');
+      var diffBtn = el('button', null, '查看差异');
+      diffBtn.addEventListener('click', function () { showDiff(b.name); });
+      var restoreBtn = el('button', 'danger', '恢复');
+      restoreBtn.addEventListener('click', function () { restore(b); });
+      tdAct.appendChild(diffBtn);
+      tdAct.appendChild(document.createTextNode(' '));
+      tdAct.appendChild(restoreBtn);
+      tr.appendChild(tdAct);
+      tb.appendChild(tr);
+    });
+    table.appendChild(tb);
+    box.appendChild(table);
+  }
+
+  async function load(notify) {
+    try {
+      var data = await KXC.api('/api/backups');
+      all = data.backups || [];
+      renderList();
+      if (notify) KXC.toast('备份列表已刷新');
+    } catch (e) {
+      if (e.message === 'unauthorized') return;
+      $('#backupList').innerHTML = '';
+      $('#backupList').appendChild(el('div', 'empty', '读取备份列表失败：' + e.message));
+    }
+  }
+
+  async function showDiff(name) {
+    var panel = $('#diffPanel');
+    panel.hidden = false;
+    $('#diffTitle').textContent = '正在对比：' + name;
+    $('#diffBody').innerHTML = '';
+    try {
+      var d = await KXC.api('/api/backups/diff?name=' + encodeURIComponent(name));
+      currentDiff = d;
+      $('#diffTitle').textContent = '备份 ' + name + ' → 当前 ' + d.target
+        + '（新增 ' + d.added + ' 行，删除 ' + d.removed + ' 行' + (d.targetExists ? '' : '，当前文件不存在') + '）';
+      var pre = el('div', 'diff-view');
+      (d.lines || []).forEach(function (l) {
+        var row = el('div', 'diff-line diff-' + l.type);
+        var sign = l.type === 'add' ? '+' : (l.type === 'del' ? '-' : ' ');
+        row.textContent = sign + ' ' + l.text;
+        pre.appendChild(row);
+      });
+      if (d.truncated) pre.appendChild(el('div', 'diff-line diff-same', '（差异内容过长，已截断显示）'));
+      $('#diffBody').appendChild(pre);
+      var rid = el('button', 'primary', '恢复此备份');
+      rid.addEventListener('click', function () {
+        var b = all.filter(function (x) { return x.name === name; })[0];
+        if (b) restore(b);
+      });
+      $('#diffBody').appendChild(rid);
+    } catch (e) {
+      if (e.message !== 'unauthorized') $('#diffTitle').textContent = '对比失败：' + e.message;
+    }
+    $('#diffPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  async function restore(b) {
+    if (!window.confirm('确定用备份 ' + b.name + ' 覆盖当前的 ' + b.target + ' 吗？\n当前文件会先自动备份一份，之后可再次回滚。')) return;
+    try {
+      var res = await KXC.api('/api/backups/restore', { method: 'POST', body: JSON.stringify({ name: b.name, confirm: true }) });
+      KXC.toast('已恢复');
+      $('#backupMsg').textContent = res.message || '已恢复';
+      await load(false);
+      if (currentDiff && currentDiff.name === b.name) await showDiff(b.name);
+    } catch (e) {
+      if (e.message !== 'unauthorized') {
+        $('#backupMsg').textContent = '恢复失败：' + e.message;
+        KXC.toast('恢复失败：' + e.message);
+      }
+    }
+  }
+
+  $('#backupsRefreshBtn').addEventListener('click', function () { load(true); });
+  $('#backupKind').addEventListener('change', renderList);
+  $('#backupSearch').addEventListener('input', renderList);
+  $('#diffCloseBtn').addEventListener('click', function () { $('#diffPanel').hidden = true; });
+  KXC.boot(function () { load(false); });
+})();
+</script>
+</body>
+</html>

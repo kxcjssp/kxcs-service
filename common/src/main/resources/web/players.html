@@ -29,6 +29,9 @@
     <a href="/server">服务器配置</a>
     <a href="/console">服务端终端</a>
     <a href="/mods">模组管理</a>
+    <a href="/ops">性能监控</a>
+    <a href="/backups">备份恢复</a>
+    <a href="/audit">审计日志</a>
     <a href="/settings">本模组设置</a>
   </nav>
   <section id="authPanel" class="card">
@@ -55,6 +58,10 @@
           <select id="targetPlayer"></select>
         </label>
         <span class="badge on" id="targetBadge">在线</span>
+      </div>
+      <div class="batch-row">
+        <span class="label">批量目标（勾选多位玩家后，下方操作将同时作用于他们；不勾选则使用上方下拉选择的玩家）</span>
+        <div id="batchPlayers" class="batch-list"></div>
       </div>
     </section>
 
@@ -180,6 +187,20 @@
             <input id="countSelect" type="number" min="1" max="9999" step="1" value="64" inputmode="numeric" placeholder="1 ~ 9999">
           </label>
         </div>
+        <div class="action-fields give-fields" style="margin-top:10px">
+          <label class="field">
+            <span class="label">自定义名称（可选，≤64 字符）</span>
+            <input id="giveName" type="text" maxlength="64" placeholder="留空使用默认名称" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="label">耐久损耗（可选，0 = 全新）</span>
+            <input id="giveDamage" type="number" min="0" max="1000000" step="1" placeholder="留空不改耐久">
+          </label>
+          <label class="field">
+            <span class="label">Lore（可选，每行一条，最多 10 行）</span>
+            <textarea id="giveLore" rows="2" placeholder="第一行说明&#10;第二行说明"></textarea>
+          </label>
+        </div>
         <div class="ench-grid" id="enchGrid"></div>
         <div class="btn-row">
           <button id="addEnchantBtn" type="button">＋ 添加附魔</button>
@@ -214,6 +235,25 @@
         <button type="button" class="quick-card" data-action="clear_inventory"><strong>清空背包</strong><span>清除全部物品</span></button>
         <button type="button" class="quick-card" data-action="op"><strong>设为 OP</strong><span>授予管理员权限</span></button>
         <button type="button" class="quick-card" data-action="deop"><strong>取消 OP</strong><span>移除管理员权限</span></button>
+      </div>
+    </section>
+
+    <section class="card history-panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">操作历史</div>
+          <div class="panel-desc">记录已执行的操作及对应命令（最多 200 条），保存于 <span class="mono">config/.kxcs-action-history.json</span>。</div>
+        </div>
+        <div class="btn-row">
+          <button id="historyRefreshBtn" type="button">刷新</button>
+          <button id="historyClearBtn" type="button">清空历史</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>时间</th><th>操作</th><th>目标</th><th>命令</th></tr></thead>
+          <tbody id="historyBody"></tbody>
+        </table>
       </div>
     </section>
 
@@ -368,8 +408,32 @@
     if (items.some(function (it) { return it.value === old; })) sel.value = old;
   }
 
+  var batchChecked = {};
+
+  function renderBatchPlayers() {
+    var box = $('#batchPlayers');
+    box.innerHTML = '';
+    var list = onlinePlayers();
+    if (!list.length) {
+      box.appendChild(el('span', 'label', '（暂无在线玩家）'));
+      return;
+    }
+    list.forEach(function (p) {
+      var lab = document.createElement('label');
+      lab.className = 'batch-item';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = !!batchChecked[p.name];
+      cb.addEventListener('change', function () { batchChecked[p.name] = cb.checked; });
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(p.name));
+      box.appendChild(lab);
+    });
+  }
+
   function populatePlayers() {
     var list = onlinePlayers();
+    renderBatchPlayers();
     var targetSel = $('#targetPlayer');
     fillSelect(targetSel, list.map(function (p) { return { value: p.name, text: p.name }; }), '（当前没有在线玩家）');
     var current = targetSel.value;
@@ -379,20 +443,42 @@
     $('#targetBadge').className = 'badge ' + (list.length ? 'on' : 'off');
   }
 
+  function selectedTargets() {
+    var list = onlinePlayers().map(function (p) { return p.name; });
+    var checked = Object.keys(batchChecked).filter(function (n) { return batchChecked[n] && list.indexOf(n) >= 0; });
+    if (checked.length) return checked;
+    var t = $('#targetPlayer').value;
+    return t ? [t] : [];
+  }
+
   async function runAction(payload, label) {
-    var target = $('#targetPlayer').value;
-    if (!target) {
+    var targets = selectedTargets();
+    if (!targets.length) {
       showResult('请先选择一位在线玩家（当前没有在线玩家）。');
       KXC.toast('当前没有在线玩家');
       return;
     }
-    var body = Object.assign({ action: payload.action, player: target }, payload.args || {});
+    var body;
+    if (targets.length === 1) {
+      body = Object.assign({ action: payload.action, player: targets[0] }, payload.args || {});
+    } else {
+      body = Object.assign({ action: payload.action, players: targets }, payload.args || {});
+    }
     var resultBox = $('#actionResult');
-    resultBox.textContent = '正在执行：' + (label || payload.action) + ' → ' + target + ' …';
+    resultBox.textContent = '正在执行：' + (label || payload.action) + ' → ' + targets.join(', ') + ' …';
     try {
       var res = await KXC.api('/api/player-action', { method: 'POST', body: JSON.stringify(body) });
-      resultBox.textContent = '✔ ' + (label || payload.action) + ' → ' + target + '\n' + (res.message || '已执行');
-      KXC.toast('已执行：' + (label || payload.action));
+      if (targets.length === 1) {
+        resultBox.textContent = '✔ ' + (label || payload.action) + ' → ' + targets[0] + '\n' + (res.message || '已执行');
+      } else {
+        var lines = ['✔ ' + (label || payload.action) + ' → ' + targets.length + ' 位玩家：' + (res.message || '')];
+        (res.results || []).forEach(function (r) {
+          lines.push((r.ok ? '✔ ' : '✘ ') + r.player + '：' + (r.command || r.error || ''));
+        });
+        resultBox.textContent = lines.join('\n');
+      }
+      KXC.toast(targets.length === 1 ? ('已执行：' + (label || payload.action)) : ('批量执行完成：' + (res.count || 0) + ' / ' + targets.length));
+      loadHistory();
       if (payload.action === 'kick') {
         setTimeout(function () { KXC.refresh(false).catch(function () {}); }, 600);
       }
@@ -400,6 +486,43 @@
       if (e.message !== 'unauthorized') {
         resultBox.textContent = '✘ ' + (label || payload.action) + ' 失败：' + e.message;
         KXC.toast('执行失败：' + e.message);
+      }
+    }
+  }
+
+  async function loadHistory() {
+    try {
+      var data = await KXC.api('/api/player-history');
+      var tb = $('#historyBody');
+      tb.innerHTML = '';
+      var list = (data && data.history) || [];
+      if (!list.length) {
+        var tr = document.createElement('tr');
+        var td = el('td', 'empty', '暂无操作记录。');
+        td.colSpan = 4;
+        tr.appendChild(td);
+        tb.appendChild(tr);
+        return;
+      }
+      list.slice(0, 50).forEach(function (h) {
+        var row = document.createElement('tr');
+        var t = '';
+        try { t = new Date(h.time).toLocaleString(); } catch (e) { t = h.time || ''; }
+        row.appendChild(el('td', 'nowrap', t));
+        row.appendChild(el('td', 'nowrap', actionLabels[h.action] || h.action));
+        row.appendChild(el('td', 'nowrap', h.target));
+        var tdCmd = document.createElement('td');
+        tdCmd.appendChild(el('code', 'mono', h.command));
+        row.appendChild(tdCmd);
+        tb.appendChild(row);
+      });
+    } catch (e) {
+      if (e.message !== 'unauthorized') {
+        var tr = document.createElement('tr');
+        var td = el('td', 'empty', '读取操作历史失败：' + e.message);
+        td.colSpan = 4;
+        tr.appendChild(td);
+        $('#historyBody').appendChild(tr);
       }
     }
   }
@@ -628,7 +751,22 @@
     }
     var enchants = collectEnchants();
     if (!enchants) return;
-    runAction({ action: 'give', args: { item: itemId, count: raw, enchants: enchants } }, '给予物品');
+    var args = { item: itemId, count: raw, enchants: enchants };
+    var customName = $('#giveName').value.trim();
+    if (customName) args.customName = customName;
+    var loreLines = $('#giveLore').value.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(function (x) { return x.length > 0; });
+    if (loreLines.length) args.lore = loreLines;
+    var dmgRaw = $('#giveDamage').value.trim();
+    if (dmgRaw !== '') {
+      var dmg = Math.floor(Number(dmgRaw));
+      if (!isFinite(dmg) || dmg < 0 || dmg > 1000000) {
+        showResult('耐久损耗必须是 0 ~ 1000000 之间的整数。');
+        KXC.toast('耐久损耗不合法');
+        return;
+      }
+      args.damage = dmg;
+    }
+    runAction({ action: 'give', args: args }, '给予物品');
   });
   $('#kickBtn').addEventListener('click', function () {
     runAction({ action: 'kick', args: { reason: $('#kickReasonSelect').value } }, '踢出玩家');
@@ -640,10 +778,23 @@
     });
   });
 
+  $('#historyRefreshBtn').addEventListener('click', function () { loadHistory(); KXC.toast('历史已刷新'); });
+  $('#historyClearBtn').addEventListener('click', async function () {
+    if (!window.confirm('确定清空全部玩家操作历史吗？')) return;
+    try {
+      await KXC.api('/api/player-history', { method: 'DELETE' });
+      loadHistory();
+      KXC.toast('操作历史已清空');
+    } catch (e) {
+      if (e.message !== 'unauthorized') KXC.toast('清空失败：' + e.message);
+    }
+  });
+
   KXC.boot(function (state) {
     pageState = state;
     populatePlayers();
     loadItems();
+    loadHistory();
     showResult('已连接，选择玩家后执行操作。');
   });
 })();
