@@ -3,21 +3,21 @@ loaderVersion="[68,)"
 license="MIT"
 
 [[mods]]
-modId="playerlatency"
+modId="kxcjsspmcservice"
 version="${version}"
 displayName="KXC's service"
-authors="yanchi"
+authors="kxcjssp"
 displayTest="IGNORE_ALL_VERSION"
-description='''按玩家自定义延迟：真实网络延迟注入、显示 ping 覆盖，以及同端口 Web 控制台。'''
+description='''自定义各个玩家的延迟，顺便提供方便的服务端管理（支持单人游戏和局域网联机）。'''
 
-[[dependencies.playerlatency]]
+[[dependencies.kxcjsspmcservice]]
     modId="forge"
     mandatory=true
     versionRange="[68,)"
     ordering="NONE"
     side="BOTH"
 
-[[dependencies.playerlatency]]
+[[dependencies.kxcjsspmcservice]]
     modId="minecraft"
     mandatory=true
     versionRange="[26,27)"

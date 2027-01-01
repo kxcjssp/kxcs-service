@@ -39,11 +39,11 @@ Minecraft 服务端玩家延迟控制模组，支持 **Fabric / Forge / NeoForge
 
 | 版本线 | 基准版本 | Fabric | Forge | NeoForge |
 | --- | --- | --- | --- | --- |
-| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-0.3.10.jar` | `kxcs-service-forge-1.20.x-0.3.10.jar` | `kxcs-service-neoforge-1.20.x-0.3.10.jar` |
-| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-0.3.10.jar` | `kxcs-service-forge-1.21.x-0.3.10.jar` | `kxcs-service-neoforge-1.21.x-0.3.10.jar` |
-| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-0.3.10.jar` | `kxcs-service-forge-26.x-0.3.10.jar` | `kxcs-service-neoforge-26.x-0.3.10.jar` |
+| 1.20.x | 1.20.1（元数据 `[1.20,1.21)`） | `kxcs-service-fabric-1.20.x-1.0.0.jar` | `kxcs-service-forge-1.20.x-1.0.0.jar` | `kxcs-service-neoforge-1.20.x-1.0.0.jar` |
+| 1.21.x | 1.21.1（元数据 `[1.21,1.22)`） | `kxcs-service-fabric-1.21.x-1.0.0.jar` | `kxcs-service-forge-1.21.x-1.0.0.jar` | `kxcs-service-neoforge-1.21.x-1.0.0.jar` |
+| 26.x | 26.4.1（元数据 `[26,27)`，已实测 26.1.2） | `kxcs-service-fabric-26.x-1.0.0.jar` | `kxcs-service-forge-26.x-1.0.0.jar` | `kxcs-service-neoforge-26.x-1.0.0.jar` |
 
-发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-0.3.10-all-loaders.zip`；也可从 [GitHub Releases](https://github.com/kxcjssp/kxcs-service/releases) 下载当前或历史版本的 9 个 jar 附件。
+发布文件位于 `dist/` 目录，汇总包为 `kxcs-service-1.0.0-all-loaders.zip`；也可从 [GitHub Releases](https://github.com/kxcjssp/kxcs-service/releases) 下载当前或历史版本的 9 个 jar 附件。
 
 ## 安装
 
@@ -155,14 +155,14 @@ common/    纯 Java 核心：配置、会话管理、命令解析、Netty 延迟
 fabric/    Fabric 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 forge/     Forge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
 neoforge/  NeoForge 适配（1.20.x / 1.21.x / 26.x + shared 共享源）
-dist/      构建好的 0.3.10 发布 jar 与汇总压缩包
+dist/      构建好的 1.0.0 发布 jar 与汇总压缩包
 ```
 
 ## 验证情况与注意事项
 
-- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权；在 Fabric 26.1.2 上验证了网页终端日志流、命令执行、令牌鉴权与页面交互；0.2.9 在 Fabric 26.1.2 上验证了扩充后的物品 ID、`give ... [enchantments={...}]` 附魔语法、数量手动输入（1~9999）、附魔栏位动态扩充与自定义附魔/效果等级（1~255）输入。0.3.10 在 Fabric 26.1.2 上验证了命令树扫描（451 条命令/子命令）、权限页面与 API（等级模板、玩家等级与覆盖、审计）、配置持久化，以及命令节点 requirement 包装后 allow/deny/inherit、严格模式、子命令放行与禁止、控制台豁免等核心判定；0.3.10 在 Fabric 26.1.2 上验证了模组管理 API（元数据解析、启停/上传/删除、待重启提示、本模组自身保护）、本模组设置页与实验性功能开关、实验性模组配置编辑与备份；此前 0.3.2 已在此环境验证全物品目录 API（读取服务端全部已注册物品，含模组物品）、物品 ID 校验与完整命名空间 give 命令生成、页面筛选与分组。
+- 已在 **Fabric 1.20.1** 与 **Fabric 26.1.2** 上完成运行期验证，包括模组加载、玩家加入、真实延迟、配置持久化、同端口 Web UI 与鉴权；在 Fabric 26.1.2 上验证了网页终端日志流、命令执行、令牌鉴权与页面交互；0.2.9 在 Fabric 26.1.2 上验证了扩充后的物品 ID、`give ... [enchantments={...}]` 附魔语法、数量手动输入（1~9999）、附魔栏位动态扩充与自定义附魔/效果等级（1~255）输入。1.0.0 在 Fabric 26.1.2 上验证了命令树扫描（451 条命令/子命令）、权限页面与 API（等级模板、玩家等级与覆盖、审计）、配置持久化，以及命令节点 requirement 包装后 allow/deny/inherit、严格模式、子命令放行与禁止、控制台豁免等核心判定；1.0.0 在 Fabric 26.1.2 上验证了模组管理 API（元数据解析、启停/上传/删除、待重启提示、本模组自身保护）、本模组设置页与实验性功能开关、实验性模组配置编辑与备份；此前 0.3.2 已在此环境验证全物品目录 API（读取服务端全部已注册物品，含模组物品）、物品 ID 校验与完整命名空间 give 命令生成、页面筛选与分组。
 - Forge / NeoForge 以及其他版本线已完成构建与产物结构校验，尚未逐一进行完整运行期联调；使用中如遇问题请附带 `logs/latest.log` 反馈。
 - 单人游戏未开 LAN 时没有游戏 TCP 端口，Web UI 使用本地 `127.0.0.1:8082`；开启 LAN 后也可继续通过 LAN 端口访问同端口 Web UI。
 - 模组管理的启停、上传与删除写入磁盘后需重启服务端生效；Windows 下正在运行的模组 jar 会被 JVM 锁定，在线移动/删除会返回明确的文件占用提示，可停止服务端后手动处理（已禁用或未加载的模组不受影响）。模组配置编辑属于实验性功能，默认关闭，开启后保存前自动备份到 `config/.kxcs-backups/`。
-- 内部 mod id 保持为 `playerlatency`，配置文件仍为 `config/player-latency.json`，命令仍为 `/plag`，以便与旧版本配置兼容。
+- 模组 ID 自 1.0.0 起为 `kxcjsspmcservice`（旧 ID `playerlatency` 仍会被自身保护逻辑识别，避免误删/禁用旧版 jar）；配置文件仍为 `config/player-latency.json`，命令仍为 `/plag`，以便与旧版本配置兼容。
 - 兼容性属于尽力适配宽版本范围：若在非基准小版本上遇到类/字段差异导致功能不可用，可按版本线单独构建对应版本。

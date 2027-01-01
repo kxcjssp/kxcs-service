@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "id": "playerlatency",
+  "id": "kxcjsspmcservice",
   "version": "${version}",
   "name": "KXC's service",
-  "description": "按玩家自定义延迟：真实网络延迟注入、显示 ping 覆盖，以及同端口 Web 控制台。",
-  "authors": ["yanchi"],
+  "description": "自定义各个玩家的延迟，顺便提供方便的服务端管理（支持单人游戏和局域网联机）。",
+  "authors": ["kxcjssp"],
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
-    "main": ["com.yanchi.playerlatency.fabric.PlayerLatencyFabric"]
+    "main": ["com.kxcjssp.kxcsservice.fabric.PlayerLatencyFabric"]
   },
   "mixins": ["playerlatency.mixins.json"],
   "depends": {

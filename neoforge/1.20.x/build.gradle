@@ -3,8 +3,8 @@ plugins {
     id 'net.neoforged.gradle.userdev' version '7.1.39'
 }
 
-version = '0.3.10'
-group = 'com.yanchi'
+version = '1.0.0'
+group = 'com.kxcjssp'
 base.archivesName = 'kxcs-service-neoforge-1.20.x'
 
 java {
@@ -19,10 +19,10 @@ runs {
         modSource project.sourceSets.main
     }
     client {
-        systemProperty 'neoforge.enabledGameTestNamespaces', 'playerlatency'
+        systemProperty 'neoforge.enabledGameTestNamespaces', 'kxcjsspmcservice'
     }
     server {
-        systemProperty 'neoforge.enabledGameTestNamespaces', 'playerlatency'
+        systemProperty 'neoforge.enabledGameTestNamespaces', 'kxcjsspmcservice'
         arguments.add '--nogui'
     }
 }
@@ -54,15 +54,15 @@ processResources {
         expand version: project.version
     }
     filesMatching('pack.mcmeta') {
-        expand mod_id: 'playerlatency'
+        expand mod_id: 'kxcjsspmcservice'
     }
 }
 
 tasks.named('jar', Jar) {
     manifest {
         attributes([
-                'Specification-Title'   : 'playerlatency',
-                'Specification-Vendor'  : 'yanchi',
+                'Specification-Title'   : 'kxcjsspmcservice',
+                'Specification-Vendor'  : 'kxcjssp',
                 'Specification-Version' : '1',
                 "Implementation-Title"  : "KXC's service",
                 'Implementation-Version': project.version,

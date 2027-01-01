@@ -3,8 +3,8 @@ plugins {
     id 'java'
 }
 
-version = '0.3.10'
-group = 'com.yanchi'
+version = '1.0.0'
+group = 'com.kxcjssp'
 
 base {
     archivesName = 'kxcs-service-fabric-1.21.x'
