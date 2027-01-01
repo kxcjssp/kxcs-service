@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -44,13 +45,13 @@ public final class ModService {
 
     public record ModEntry(String file, boolean enabled, boolean loaded, boolean pendingRestart, boolean self,
                            String modId, String name, String version, String authors, String description,
-                           long size, long modifiedAt) {
+                           long size, long modifiedAt, List<String> dependencies, List<String> missingDeps) {
     }
 
     public record ConfigFileEntry(String path, long size, long modifiedAt) {
     }
 
-    private static final class Meta {
+    static final class Meta {
         final String id;
         final String name;
         final String version;
@@ -101,17 +102,63 @@ public final class ModService {
         return pendingFiles.size() + pendingDeletes.size();
     }
 
+    public Path disabledDir() {
+        return disabledDir;
+    }
+
+    /** 检查已安装模组（按模组 ID 去重，跳过本模组）的 Modrinth 更新 */
+    public List<UpdateChecker.Result> checkUpdates() {
+        List<Path> jars = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (ModEntry e : listMods()) {
+            if (e.self() || e.modId() == null || e.modId().isEmpty()) {
+                continue;
+            }
+            Path p = (e.enabled() ? modsDir : disabledDir).resolve(e.file());
+            if (Files.isRegularFile(p) && seen.add(e.modId())) {
+                jars.add(p);
+            }
+        }
+        return UpdateChecker.check(jars);
+    }
+
+    /** 已启用模组的全部模组 ID（用于依赖检测） */
+    private Set<String> enabledModIds() {
+        Set<String> ids = new HashSet<>();
+        ids.add("minecraft");
+        ids.add("java");
+        ids.add("fabricloader");
+        ids.add("forge");
+        ids.add("neoforge");
+        ids.add("fml");
+        if (modsDir != null && Files.isDirectory(modsDir)) {
+            try (Stream<Path> stream = Files.list(modsDir)) {
+                stream.filter(Files::isRegularFile)
+                        .filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar"))
+                        .forEach(p -> {
+                            String id = readMeta(p).id;
+                            if (id != null && !id.isEmpty()) {
+                                ids.add(id);
+                            }
+                        });
+            } catch (IOException ignored) {
+            }
+        }
+        return ids;
+    }
+
     public List<ModEntry> listMods() {
         LoadedSnapshot loaded = loadLoadedSnapshot();
+        Set<String> enabledIds = enabledModIds();
         List<ModEntry> out = new ArrayList<>();
-        scanDir(modsDir, true, loaded, out);
-        scanDir(disabledDir, false, loaded, out);
+        scanDir(modsDir, true, loaded, enabledIds, out);
+        scanDir(disabledDir, false, loaded, enabledIds, out);
         out.sort(Comparator.comparing((ModEntry e) -> !e.enabled)
                 .thenComparing(e -> (e.name == null || e.name.isEmpty() ? e.file : e.name).toLowerCase(Locale.ROOT)));
         return out;
     }
 
-    private void scanDir(Path dir, boolean enabled, LoadedSnapshot loaded, List<ModEntry> out) {
+    private void scanDir(Path dir, boolean enabled, LoadedSnapshot loaded, Set<String> enabledIds, List<ModEntry> out) {
         if (dir == null || !Files.isDirectory(dir)) {
             return;
         }
@@ -132,13 +179,22 @@ public final class ModService {
                             modified = Files.getLastModifiedTime(p).toMillis();
                         } catch (IOException ignored) {
                         }
+                        List<String> deps = readDependencies(p, meta.id);
+                        List<String> missing = new ArrayList<>();
+                        if (enabled) {
+                            for (String dep : deps) {
+                                if (!enabledIds.contains(dep)) {
+                                    missing.add(dep);
+                                }
+                            }
+                        }
                         out.add(new ModEntry(fn, enabled, isLoaded, pendingFiles.contains(fnLower), self,
                                 meta.id == null ? "" : meta.id,
                                 meta.name == null ? fn : meta.name,
                                 meta.version == null ? "" : meta.version,
                                 meta.authors == null ? "" : meta.authors,
                                 meta.description == null ? "" : meta.description,
-                                size, modified));
+                                size, modified, deps, missing));
                     });
         } catch (IOException ignored) {
         }
@@ -305,7 +361,7 @@ public final class ModService {
         String fn = p.getFileName().toString();
         String backupName = fn + "." + System.currentTimeMillis() + ".bak";
         Path backup = backupsDir.resolve(backupName);
-        Files.copy(p, backup, StandardCopyOption.COPY_ATTRIBUTES);
+        Files.copy(p, backup);
         Path tmp = p.resolveSibling("." + fn + ".kxcs.tmp");
         try {
             Files.write(tmp, bytes);
@@ -391,7 +447,102 @@ public final class ModService {
         return SELF_MOD_ID.equals(readMeta(jar).id);
     }
 
-    private static Meta readMeta(Path jar) {
+    /** 读取模组 jar 声明的必需前置依赖 ID 列表（Fabric depends / Forge 与 NeoForge dependencies） */
+    static List<String> readDependencies(Path jar, String selfId) {
+        List<String> out = new ArrayList<>();
+        Set<String> ignored = new HashSet<>(Set.of("minecraft", "java", "fabricloader", "forge", "neoforge", "fml"));
+        if (selfId != null && !selfId.isEmpty()) {
+            ignored.add(selfId.toLowerCase(Locale.ROOT));
+        }
+        try (ZipFile zf = new ZipFile(jar.toFile())) {
+            ZipEntry fabric = zf.getEntry("fabric.mod.json");
+            if (fabric != null) {
+                try {
+                    JsonElement el = JsonParser.parseString(readEntry(zf, fabric));
+                    if (el.isJsonObject()) {
+                        JsonObject o = el.getAsJsonObject();
+                        if (o.has("depends") && o.get("depends").isJsonObject()) {
+                            for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("depends").entrySet()) {
+                                String id = e.getKey() == null ? "" : e.getKey().trim().toLowerCase(Locale.ROOT);
+                                if (!id.isEmpty() && !ignored.contains(id) && !out.contains(id)) {
+                                    out.add(id);
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable ignoredErr) {
+                }
+            }
+            ZipEntry toml = zf.getEntry("META-INF/neoforge.mods.toml");
+            if (toml == null) {
+                toml = zf.getEntry("META-INF/mods.toml");
+            }
+            if (toml != null) {
+                String text = readEntry(zf, toml);
+                String depId = null;
+                boolean required = false;
+                String section = "";
+                for (String rawLine : text.split("\\R", -1)) {
+                    String line = rawLine.trim();
+                    if (line.isEmpty() || line.startsWith("#")) {
+                        continue;
+                    }
+                    if (line.startsWith("[[")) {
+                        if (depId != null && required) {
+                            addDep(out, ignored, depId);
+                        }
+                        depId = null;
+                        required = false;
+                        String inner = line.substring(2);
+                        int close = inner.indexOf("]]");
+                        if (close >= 0) {
+                            inner = inner.substring(0, close).trim();
+                        }
+                        section = inner.toLowerCase(Locale.ROOT);
+                        continue;
+                    }
+                    if (line.startsWith("[")) {
+                        if (depId != null && required) {
+                            addDep(out, ignored, depId);
+                        }
+                        depId = null;
+                        required = false;
+                        section = "";
+                        continue;
+                    }
+                    if (!section.startsWith("dependencies.")) {
+                        continue;
+                    }
+                    int eq = line.indexOf('=');
+                    if (eq <= 0) {
+                        continue;
+                    }
+                    String key = line.substring(0, eq).trim();
+                    String val = parseTomlScalar(line.substring(eq + 1).trim());
+                    if (key.equals("modId")) {
+                        depId = val.toLowerCase(Locale.ROOT);
+                    } else if (key.equals("mandatory") && "true".equalsIgnoreCase(val)) {
+                        required = true;
+                    } else if (key.equals("type") && "required".equalsIgnoreCase(val)) {
+                        required = true;
+                    }
+                }
+                if (depId != null && required) {
+                    addDep(out, ignored, depId);
+                }
+            }
+        } catch (Throwable ignoredErr) {
+        }
+        return out;
+    }
+
+    private static void addDep(List<String> out, Set<String> ignored, String depId) {
+        if (depId != null && !depId.isEmpty() && !ignored.contains(depId) && !out.contains(depId)) {
+            out.add(depId);
+        }
+    }
+
+    static Meta readMeta(Path jar) {
         String fallbackName = jar.getFileName().toString();
         if (fallbackName.toLowerCase(Locale.ROOT).endsWith(".jar")) {
             fallbackName = fallbackName.substring(0, fallbackName.length() - 4);

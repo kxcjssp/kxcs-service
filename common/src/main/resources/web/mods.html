@@ -52,6 +52,7 @@
         </div>
         <div class="btn-row">
           <button id="modsRefreshBtn" type="button">刷新列表</button>
+          <button id="checkUpdatesBtn" class="primary" type="button">检查更新</button>
         </div>
       </div>
       <div class="mod-status-bar">
@@ -71,6 +72,7 @@
           <button id="modUploadBtn" class="primary" type="button">上传并安装</button>
         </div>
       </div>
+      <div id="updateResults" class="update-results" hidden></div>
       <div class="mod-list" id="modList"></div>
     </section>
 
@@ -97,6 +99,12 @@
         </div>
         <textarea id="configEditor" class="config-editor" spellcheck="false" autocomplete="off" placeholder="选择配置文件后在此编辑…"></textarea>
         <div class="mod-config-info" id="configInfo"></div>
+        <div class="config-backup-box">
+          <div class="btn-row" style="margin-bottom:8px">
+            <button id="configBackupsBtn" type="button">查看该配置的备份历史</button>
+          </div>
+          <div id="configBackups"></div>
+        </div>
       </div>
     </section>
   </main>
@@ -164,10 +172,14 @@
       meta.appendChild(el('span', 'mod-meta-item', fmtSize(m.size)));
       meta.appendChild(el('span', 'mod-meta-item', m.enabled ? '位置：mods/' : '位置：mods-disabled/'));
       if (m.authors) meta.appendChild(el('span', 'mod-meta-item', '作者：' + m.authors));
+      if (m.dependencies && m.dependencies.length) meta.appendChild(el('span', 'mod-meta-item', '依赖：' + m.dependencies.join('、')));
       main.appendChild(meta);
       if (m.description) {
         var desc = el('div', 'mod-desc', m.description);
         main.appendChild(desc);
+      }
+      if (m.missingDeps && m.missingDeps.length) {
+        main.appendChild(el('div', 'mod-desc missing-deps', '缺少前置依赖：' + m.missingDeps.join('、') + '（可能导致该模组无法加载，请安装对应模组或启用它）'));
       }
       row.appendChild(main);
       var actions = el('div', 'mod-actions');
@@ -309,8 +321,125 @@
       var data = await KXC.api('/api/mods/config?file=' + encodeURIComponent(file));
       $('#configEditor').value = (data && data.content) || '';
       $('#configInfo').textContent = '当前文件：' + file;
+      await loadConfigBackups(file);
     } catch (e) {
       if (e.message !== 'unauthorized') $('#configInfo').textContent = '读取失败：' + e.message;
+    }
+  }
+
+  function fmtTime(ms) {
+    try { return new Date(ms).toLocaleString(); } catch (e) { return String(ms); }
+  }
+
+  async function loadConfigBackups(file) {
+    var box = $('#configBackups');
+    box.innerHTML = '';
+    if (!file) return;
+    try {
+      var data = await KXC.api('/api/mods/config-backups?file=' + encodeURIComponent(file));
+      var list = (data && data.backups) || [];
+      if (!list.length) {
+        box.appendChild(el('div', 'empty', '该配置文件暂无历史备份（每次保存前会自动生成）。'));
+        return;
+      }
+      box.appendChild(el('div', 'panel-desc', '备份历史（共 ' + list.length + ' 份）：恢复前会再次备份当前文件。'));
+      list.slice(0, 20).forEach(function (b) {
+        var row = el('div', 'preset-item');
+        var info = el('div', 'preset-info');
+        info.appendChild(el('strong', null, fmtTime(b.modifiedAt)));
+        info.appendChild(el('span', null, b.name + ' · ' + fmtSize(b.size)));
+        row.appendChild(info);
+        var btns = el('div', 'btn-row');
+        var diffBtn = el('button', null, '对比');
+        diffBtn.type = 'button';
+        var diffBox = el('div', 'diff-view');
+        diffBox.hidden = true;
+        diffBtn.addEventListener('click', async function () {
+          if (!diffBox.hidden) { diffBox.hidden = true; return; }
+          diffBtn.disabled = true;
+          try {
+            var d = await KXC.api('/api/backups/diff?name=' + encodeURIComponent(b.name));
+            diffBox.innerHTML = '';
+            (d.lines || []).forEach(function (l) {
+              var line = el('div', 'diff-line diff-' + l.type);
+              var sign = l.type === 'add' ? '+' : (l.type === 'del' ? '-' : ' ');
+              line.textContent = sign + ' ' + l.text;
+              diffBox.appendChild(line);
+            });
+            if (d.truncated) diffBox.appendChild(el('div', 'diff-line diff-same', '（差异内容过长，已截断显示）'));
+            if (!(d.lines || []).length) diffBox.appendChild(el('div', 'diff-line diff-same', '（与当前文件内容相同）'));
+            diffBox.hidden = false;
+          } catch (e) {
+            if (e.message !== 'unauthorized') KXC.toast('对比失败：' + e.message);
+          } finally { diffBtn.disabled = false; }
+        });
+        var restoreBtn = el('button', 'danger', '恢复此备份');
+        restoreBtn.type = 'button';
+        restoreBtn.addEventListener('click', async function () {
+          if (!window.confirm('确定用备份 ' + b.name + ' 覆盖当前配置文件 ' + file + ' 吗？\n当前内容会先自动再备份一份。恢复后通常需要重启对应模组或服务端生效。')) return;
+          try {
+            var res = await KXC.api('/api/backups/restore', { method: 'POST', body: JSON.stringify({ name: b.name, confirm: true }) });
+            KXC.toast(res.message || '已恢复');
+            await loadConfigContent(file);
+          } catch (e) {
+            if (e.message !== 'unauthorized') KXC.toast('恢复失败：' + e.message);
+          }
+        });
+        btns.appendChild(diffBtn);
+        btns.appendChild(restoreBtn);
+        row.appendChild(btns);
+        box.appendChild(row);
+        box.appendChild(diffBox);
+      });
+    } catch (e) {
+      if (e.message !== 'unauthorized') box.appendChild(el('div', 'empty', '读取备份历史失败：' + e.message));
+    }
+  }
+
+  async function checkUpdates() {
+    var btn = $('#checkUpdatesBtn');
+    var box = $('#updateResults');
+    box.hidden = false;
+    box.innerHTML = '';
+    box.appendChild(el('div', 'empty', '正在向 Modrinth 查询更新，模组较多时需要一些时间…'));
+    btn.disabled = true;
+    try {
+      var data = await KXC.api('/api/mods/check-updates', { method: 'POST', body: '{}' });
+      box.innerHTML = '';
+      box.appendChild(el('div', 'panel-desc', '检查来源：Modrinth（CurseForge 需要 API Key，暂不支持）。共检查 ' + (data.count || 0) + ' 个模组，发现 ' + (data.updateCount || 0) + ' 个可更新。'));
+      var results = data.results || [];
+      if (!results.length) {
+        box.appendChild(el('div', 'empty', '没有可检查的模组（已跳过本模组）。'));
+      }
+      results.forEach(function (u) {
+        var row = el('div', 'preset-item');
+        var info = el('div', 'preset-info');
+        info.appendChild(el('strong', null, (u.projectTitle || u.name || u.file) + ' v' + (u.version || '?')));
+        if (u.error) {
+          info.appendChild(el('span', null, u.error));
+        } else if (u.updateAvailable) {
+          info.appendChild(el('span', null, '发现新版本：' + u.latestVersion + '（当前 ' + u.version + '）'));
+        } else {
+          info.appendChild(el('span', null, '已是最新版本（' + (u.latestVersion || u.version) + '）'));
+        }
+        row.appendChild(info);
+        if (u.url) {
+          var a = document.createElement('a');
+          a.href = u.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = '打开 Modrinth 页面';
+          row.appendChild(a);
+        }
+        box.appendChild(row);
+      });
+      KXC.toast('检查完成：发现 ' + (data.updateCount || 0) + ' 个可更新');
+    } catch (e) {
+      box.innerHTML = '';
+      box.appendChild(el('div', 'empty', '检查更新失败：' + e.message));
+      if (e.message !== 'unauthorized') KXC.toast('检查更新失败：' + e.message);
+    } finally {
+      btn.disabled = false;
     }
   }
 
@@ -337,6 +466,8 @@
   $('#modUploadBtn').addEventListener('click', uploadMod);
   $('#configFileSelect').addEventListener('change', function () { loadConfigContent(this.value); });
   $('#configReloadBtn').addEventListener('click', function () { loadConfigContent($('#configFileSelect').value); });
+  $('#configBackupsBtn').addEventListener('click', function () { loadConfigBackups($('#configFileSelect').value); });
+  $('#checkUpdatesBtn').addEventListener('click', checkUpdates);
   $('#configSaveBtn').addEventListener('click', async function () {
     var file = $('#configFileSelect').value;
     if (!file) {

@@ -162,6 +162,28 @@ public final class ConfigManager {
         return list;
     }
 
+    /** 在当前配置上做局部修改并落盘（自动 normalize） */
+    public synchronized void update(java.util.function.Consumer<LatencyConfig> mutator) {
+        if (mutator == null) {
+            return;
+        }
+        mutator.accept(config);
+        config.normalize();
+        save();
+    }
+
+    public synchronized java.util.List<LatencyConfig.ScheduleRule> schedules() {
+        java.util.List<LatencyConfig.ScheduleRule> out = new ArrayList<>();
+        if (config.schedules != null) {
+            for (LatencyConfig.ScheduleRule r : config.schedules) {
+                if (r != null) {
+                    out.add(r.copy());
+                }
+            }
+        }
+        return out;
+    }
+
     public synchronized int sessionTimeoutMinutes() {
         return config.sessionTimeoutMinutes;
     }

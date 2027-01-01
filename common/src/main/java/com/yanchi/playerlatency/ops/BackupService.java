@@ -68,7 +68,8 @@ public final class BackupService {
                     });
         } catch (IOException ignored) {
         }
-        out.sort(Comparator.comparingLong(BackupEntry::modifiedAt).reversed());
+        out.sort(Comparator.comparingLong(BackupEntry::modifiedAt).reversed()
+                .thenComparing(Comparator.comparing(BackupEntry::name).reversed()));
         return out;
     }
 

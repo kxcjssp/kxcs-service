@@ -70,6 +70,21 @@
       <div id="backupList"></div>
       <div class="msg" id="backupMsg"></div>
     </section>
+    <section class="card" style="margin-top:14px">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">世界备份 <span class="hot-badge">zip 打包</span></div>
+          <div class="panel-desc">将世界目录（server.properties 的 level-name）打包为 zip 存放在 <span class="mono">backups/kxcs-world/</span>。可在「本模组设置」开启自动世界备份；恢复世界需停止服务端后手动解压覆盖，避免运行中文件冲突。</div>
+        </div>
+        <div class="btn-row">
+          <button id="worldBackupNowBtn" class="primary" type="button">立即备份世界</button>
+          <button id="worldBackupRefreshBtn" type="button">刷新</button>
+        </div>
+      </div>
+      <div class="panel-desc" id="worldBackupCount" style="margin:10px 0 6px"></div>
+      <div id="worldBackupList"></div>
+      <div class="msg" id="worldBackupMsg"></div>
+    </section>
     <section class="card" id="diffPanel" hidden style="margin-top:14px">
       <div class="panel-head">
         <div class="panel-title" id="diffTitle">差异</div>
@@ -207,11 +222,80 @@
     }
   }
 
-  $('#backupsRefreshBtn').addEventListener('click', function () { load(true); });
+  async function loadWorldBackups(notify) {
+    try {
+      var data = await KXC.api('/api/world-backups');
+      var list = (data && data.backups) || [];
+      var box = $('#worldBackupList');
+      box.innerHTML = '';
+      $('#worldBackupCount').textContent = '世界目录：' + (data.worldDir || 'world')
+        + ' · 共 ' + list.length + ' 个世界备份' + (data.running ? ' · 备份进行中…' : '');
+      if (data.running) {
+        setTimeout(function () { loadWorldBackups(false); }, 3000);
+      }
+      if (!list.length) {
+        box.appendChild(el('div', 'empty', '暂无世界备份，点击「立即备份世界」或在「本模组设置」开启自动世界备份。'));
+        if (notify) KXC.toast('世界备份列表已刷新');
+        return;
+      }
+      var table = el('table', 'data-table');
+      var thead = document.createElement('thead');
+      var hr = document.createElement('tr');
+      ['时间', '文件名', '大小', '操作'].forEach(function (t) { hr.appendChild(el('th', null, t)); });
+      thead.appendChild(hr);
+      table.appendChild(thead);
+      var tb = document.createElement('tbody');
+      list.forEach(function (b) {
+        var tr = document.createElement('tr');
+        tr.appendChild(el('td', null, fmtTime(b.modifiedAt)));
+        var tdName = el('td');
+        tdName.appendChild(el('code', 'mono', b.name));
+        tr.appendChild(tdName);
+        tr.appendChild(el('td', null, fmtSize(b.size)));
+        var tdAct = el('td');
+        var del = el('button', 'danger', '删除');
+        del.addEventListener('click', async function () {
+          if (!window.confirm('确定删除世界备份 ' + b.name + ' 吗？')) return;
+          try {
+            var res = await KXC.api('/api/world-backups/delete', { method: 'POST', body: JSON.stringify({ name: b.name }) });
+            $('#worldBackupMsg').textContent = res.message || '已删除';
+            await loadWorldBackups(false);
+          } catch (e) {
+            if (e.message !== 'unauthorized') { $('#worldBackupMsg').textContent = '删除失败：' + e.message; KXC.toast('删除失败：' + e.message); }
+          }
+        });
+        tdAct.appendChild(del);
+        tr.appendChild(tdAct);
+        tb.appendChild(tr);
+      });
+      table.appendChild(tb);
+      box.appendChild(table);
+      if (notify) KXC.toast('世界备份列表已刷新');
+    } catch (e) {
+      if (e.message === 'unauthorized') return;
+      $('#worldBackupList').innerHTML = '';
+      $('#worldBackupList').appendChild(el('div', 'empty', '读取世界备份失败：' + e.message));
+    }
+  }
+
+  $('#backupsRefreshBtn').addEventListener('click', function () { load(true); loadWorldBackups(false); });
   $('#backupKind').addEventListener('change', renderList);
   $('#backupSearch').addEventListener('input', renderList);
   $('#diffCloseBtn').addEventListener('click', function () { $('#diffPanel').hidden = true; });
-  KXC.boot(function () { load(false); });
+  $('#worldBackupRefreshBtn').addEventListener('click', function () { loadWorldBackups(true); });
+  $('#worldBackupNowBtn').addEventListener('click', async function () {
+    var btn = this;
+    btn.disabled = true;
+    try {
+      var res = await KXC.api('/api/world-backups', { method: 'POST', body: '{}' });
+      $('#worldBackupMsg').textContent = res.message || '已开始备份';
+      KXC.toast('已开始备份世界');
+      await loadWorldBackups(false);
+    } catch (e) {
+      if (e.message !== 'unauthorized') { $('#worldBackupMsg').textContent = '备份失败：' + e.message; KXC.toast('备份失败：' + e.message); }
+    } finally { btn.disabled = false; }
+  });
+  KXC.boot(function () { load(false); loadWorldBackups(false); });
 })();
 </script>
 </body>

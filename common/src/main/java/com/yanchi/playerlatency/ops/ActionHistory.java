@@ -23,11 +23,15 @@ import java.util.List;
  */
 public final class ActionHistory {
     public static final class Entry {
+        public String id;
         public String time;
         public String actor;
         public String action;
         public String target;
         public String command;
+        /** 可撤销时记录的反向命令（白名单内） */
+        public String undoCommand;
+        public boolean undone;
     }
 
     private static final int MAX = 200;
@@ -67,18 +71,60 @@ public final class ActionHistory {
     }
 
     public void record(String actor, String action, String target, String command) {
+        record(actor, action, target, command, null);
+    }
+
+    public void record(String actor, String action, String target, String command, String undoCommand) {
         Entry e = new Entry();
+        e.id = Long.toString(System.currentTimeMillis(), 36) + "-" + Long.toString(System.nanoTime() & 0xffffff, 36);
         e.time = OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
         e.actor = actor == null ? "system" : actor;
         e.action = action == null ? "" : action;
         e.target = target == null ? "" : target;
         e.command = command == null ? "" : command;
+        e.undoCommand = undoCommand == null || undoCommand.isBlank() ? null : undoCommand;
         synchronized (entries) {
             entries.addLast(e);
             while (entries.size() > MAX) {
                 entries.removeFirst();
             }
             save();
+        }
+    }
+
+    /** 按 id 查找记录副本 */
+    public Entry find(String id) {
+        if (id == null || id.isBlank()) {
+            return null;
+        }
+        synchronized (entries) {
+            for (Entry e : entries) {
+                if (id.equals(e.id)) {
+                    Entry c = new Entry();
+                    c.id = e.id;
+                    c.time = e.time;
+                    c.actor = e.actor;
+                    c.action = e.action;
+                    c.target = e.target;
+                    c.command = e.command;
+                    c.undoCommand = e.undoCommand;
+                    c.undone = e.undone;
+                    return c;
+                }
+            }
+        }
+        return null;
+    }
+
+    public void markUndone(String id) {
+        synchronized (entries) {
+            for (Entry e : entries) {
+                if (id != null && id.equals(e.id)) {
+                    e.undone = true;
+                    save();
+                    return;
+                }
+            }
         }
     }
 

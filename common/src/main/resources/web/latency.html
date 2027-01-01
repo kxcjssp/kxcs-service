@@ -67,6 +67,36 @@
       </div>
       <div id="presetList" class="preset-list"></div>
     </section>
+    <section class="card preset-panel" style="margin-bottom:16px">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">按时间 / 世界自动切换 <span class="hot-badge">每秒评估</span></div>
+          <div class="panel-desc">按星期、时间段与维度（世界）自动套用延迟参数；多条规则同时命中时取优先级最高者。维度留空表示所有世界，可用逗号分隔多个（如 minecraft:overworld,minecraft:the_nether）；起止时间相同表示全天，支持跨午夜（如 22:00 ~ 06:00）。临时延迟优先于排程，排程优先于玩家个人配置。</div>
+        </div>
+      </div>
+      <div class="preset-form">
+        <label class="field"><span class="label">规则名称</span><input id="schedName" type="text" maxlength="40" placeholder="如：夜间高延迟" autocomplete="off"></label>
+        <label class="field"><span class="label">预设（可选，优先使用）</span><select id="schedPreset"><option value="">不使用预设</option></select></label>
+        <label class="field"><span class="label">延迟 (ms)</span><input id="schedDelay" type="number" min="0" step="1" value="0"></label>
+        <label class="field"><span class="label">抖动 (ms)</span><input id="schedJitter" type="number" min="0" step="1" value="0"></label>
+        <label class="field"><span class="label">显示 ping（留空=不覆盖）</span><input id="schedDisplay" type="number" min="0" step="1" placeholder="不覆盖"></label>
+        <label class="field"><span class="label">模式</span>
+          <select id="schedMode">
+            <option value="">跟随玩家 / 默认</option>
+            <option value="REAL">真实延迟</option>
+            <option value="DISPLAY">仅显示 ping</option>
+            <option value="BOTH">真实 + 显示</option>
+          </select>
+        </label>
+        <label class="field"><span class="label">维度（留空=全部世界）</span><input id="schedDim" type="text" placeholder="minecraft:overworld" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span class="label">开始时间 (HH:mm)</span><input id="schedStart" type="text" value="00:00" maxlength="5" placeholder="00:00"></label>
+        <label class="field"><span class="label">结束时间 (HH:mm)</span><input id="schedEnd" type="text" value="00:00" maxlength="5" placeholder="00:00"></label>
+        <label class="field"><span class="label">星期（1=周一…7=周日，逗号分隔，空=每天）</span><input id="schedDays" type="text" placeholder="1,2,3,4,5" autocomplete="off"></label>
+        <label class="field"><span class="label">优先级（-100 ~ 100）</span><input id="schedPriority" type="number" min="-100" max="100" step="1" value="0"></label>
+        <button id="schedSaveBtn" class="primary" type="button">保存规则</button>
+      </div>
+      <div id="schedList" class="preset-list"></div>
+    </section>
     <section class="limits" id="limits"></section>
     <section class="players" id="players"></section>
     <details id="addPanel" class="card add">
@@ -126,6 +156,9 @@
     who.appendChild(el('span', 'name', p.name || '(未命名)'));
     who.appendChild(el('span', 'badge ' + (p.online ? 'on' : 'off'), p.online ? '在线' : '离线'));
     who.appendChild(el('code', 'uuid', p.uuid));
+    if (p.scheduleName) {
+      who.appendChild(el('span', 'badge warn', '排程：' + p.scheduleName + '（' + p.scheduleDelayMs + 'ms / ' + p.scheduleJitterMs + 'ms）'));
+    }
     head.appendChild(who);
 
     var toggle = el('label', 'switch');
@@ -325,9 +358,96 @@
     });
   }
 
+  function renderSchedules() {
+    var box = $('#schedList');
+    box.innerHTML = '';
+    var list = (pageState && pageState.schedules) || [];
+    var psel = $('#schedPreset');
+    var prev = psel.value;
+    psel.innerHTML = '';
+    var noneOpt = document.createElement('option');
+    noneOpt.value = '';
+    noneOpt.textContent = '不使用预设';
+    psel.appendChild(noneOpt);
+    ((pageState && pageState.presets) || []).forEach(function (pr) {
+      var o = document.createElement('option');
+      o.value = pr.name;
+      o.textContent = pr.name;
+      psel.appendChild(o);
+    });
+    if (prev) psel.value = prev;
+    if (!list.length) {
+      box.appendChild(el('div', 'empty', '还没有排程规则，填写上方表单后点击"保存规则"。'));
+      return;
+    }
+    list.forEach(function (r) {
+      var row = el('div', 'preset-item');
+      var info = el('div', 'preset-info');
+      info.appendChild(el('strong', null, r.name + (r.enabled ? '' : '（已禁用）')));
+      var dimTxt = r.dimension ? r.dimension : '全部世界';
+      var dayTxt = r.days ? ('周 ' + r.days) : '每天';
+      var timeTxt = (r.start === r.end) ? '全天' : (r.start + ' ~ ' + r.end);
+      var paramTxt = r.preset ? ('预设 ' + r.preset) : ('延迟 ' + r.delayMs + 'ms · 抖动 ' + r.jitterMs + 'ms');
+      info.appendChild(el('span', null, paramTxt + ' · ' + dimTxt + ' · ' + dayTxt + ' · ' + timeTxt + ' · 优先级 ' + r.priority));
+      row.appendChild(info);
+      var btnRow = el('div', 'btn-row');
+      var edit = el('button', null, '编辑');
+      edit.type = 'button';
+      edit.addEventListener('click', function () {
+        $('#schedName').value = r.name;
+        $('#schedPreset').value = r.preset || '';
+        $('#schedDelay').value = r.delayMs;
+        $('#schedJitter').value = r.jitterMs;
+        $('#schedDisplay').value = (r.displayPingMs === null || r.displayPingMs === undefined) ? '' : r.displayPingMs;
+        $('#schedMode').value = r.mode || '';
+        $('#schedDim').value = r.dimension || '';
+        $('#schedStart').value = r.start;
+        $('#schedEnd').value = r.end;
+        $('#schedDays').value = r.days || '';
+        $('#schedPriority').value = r.priority;
+        var sb = $('#schedSaveBtn');
+        sb.dataset.editId = r.id;
+        sb.textContent = '更新规则';
+      });
+      var tog = el('button', null, r.enabled ? '禁用' : '启用');
+      tog.type = 'button';
+      tog.addEventListener('click', async function () {
+        try {
+          await KXC.api('/api/schedules', { method: 'POST', body: JSON.stringify(Object.assign({}, r, { enabled: !r.enabled })) });
+          pageState = await KXC.api('/api/state');
+          KXC.setState(pageState);
+          render();
+          KXC.toast(r.enabled ? '已禁用规则' : '已启用规则');
+        } catch (e) {
+          if (e.message !== 'unauthorized') KXC.toast('操作失败: ' + e.message);
+        }
+      });
+      var del = el('button', 'danger', '删除');
+      del.type = 'button';
+      del.addEventListener('click', async function () {
+        if (!confirm('确定删除排程规则"' + r.name + '"吗？')) return;
+        try {
+          await KXC.api('/api/schedules?id=' + encodeURIComponent(r.id), { method: 'DELETE' });
+          pageState = await KXC.api('/api/state');
+          KXC.setState(pageState);
+          render();
+          KXC.toast('已删除排程规则');
+        } catch (e) {
+          if (e.message !== 'unauthorized') KXC.toast('删除失败: ' + e.message);
+        }
+      });
+      btnRow.appendChild(edit);
+      btnRow.appendChild(tog);
+      btnRow.appendChild(del);
+      row.appendChild(btnRow);
+      box.appendChild(row);
+    });
+  }
+
   function render() {
     if (!pageState) return;
     renderPresets();
+    renderSchedules();
     renderLimits();
     var box = $('#players');
     box.innerHTML = '';
@@ -399,6 +519,45 @@
     } catch (e) {
       if (e.message !== 'unauthorized') KXC.toast('保存预设失败: ' + e.message);
     } finally { btn.disabled = false; }
+  });
+
+  $('#schedSaveBtn').addEventListener('click', async function () {
+    var btn = this;
+    var name = $('#schedName').value.trim();
+    if (!name) { KXC.toast('请填写规则名称'); return; }
+    var dispRaw = $('#schedDisplay').value.trim();
+    var payload = {
+      name: name,
+      preset: $('#schedPreset').value,
+      delayMs: Math.floor(Number($('#schedDelay').value) || 0),
+      jitterMs: Math.floor(Number($('#schedJitter').value) || 0),
+      displayPingMs: dispRaw === '' ? null : Math.floor(Number(dispRaw)),
+      mode: $('#schedMode').value || null,
+      dimension: $('#schedDim').value.trim(),
+      start: $('#schedStart').value.trim() || '00:00',
+      end: $('#schedEnd').value.trim() || '00:00',
+      days: $('#schedDays').value.trim(),
+      priority: Math.floor(Number($('#schedPriority').value) || 0),
+      enabled: true
+    };
+    if (btn.dataset.editId) {
+      payload.id = btn.dataset.editId;
+    }
+    btn.disabled = true;
+    try {
+      var res = await KXC.api('/api/schedules', { method: 'POST', body: JSON.stringify(payload) });
+      delete btn.dataset.editId;
+      btn.textContent = '保存规则';
+      btn.disabled = false;
+      pageState = await KXC.api('/api/state');
+      KXC.setState(pageState);
+      $('#schedName').value = '';
+      render();
+      KXC.toast(res.message || '排程规则已保存');
+    } catch (e) {
+      btn.disabled = false;
+      if (e.message !== 'unauthorized') KXC.toast('保存失败: ' + e.message);
+    }
   });
 
   KXC.boot(function (state) {

@@ -2,6 +2,7 @@ package com.yanchi.playerlatency.core;
 
 import com.yanchi.playerlatency.config.ConfigManager;
 import com.yanchi.playerlatency.config.LatencyConfig;
+import com.yanchi.playerlatency.config.LatencyConfig.ScheduleRule;
 import com.yanchi.playerlatency.config.ServerPropertiesManager;
 import com.yanchi.playerlatency.console.ConsoleService;
 import com.yanchi.playerlatency.game.GameRulesService;
@@ -13,8 +14,10 @@ import com.yanchi.playerlatency.netty.NettyAccess;
 import com.yanchi.playerlatency.ops.ActionHistory;
 import com.yanchi.playerlatency.ops.BackupService;
 import com.yanchi.playerlatency.ops.MetricsService;
+import com.yanchi.playerlatency.ops.WorldBackupService;
 import com.yanchi.playerlatency.permission.CommandPermissionGate;
 import com.yanchi.playerlatency.permission.PermissionService;
+import com.yanchi.playerlatency.reflect.DimensionAccess;
 import com.yanchi.playerlatency.reflect.LatencyFieldAccess;
 import com.yanchi.playerlatency.security.AuditLog;
 import com.yanchi.playerlatency.security.WebSecurity;
@@ -24,10 +27,13 @@ import com.yanchi.playerlatency.web.LocalWebServer;
 import com.yanchi.playerlatency.web.WebUi;
 import io.netty.channel.Channel;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -55,7 +61,35 @@ public final class LatencyService {
     private final BackupService backups;
     private final MetricsService metrics;
     private final ActionHistory history;
+    private final WorldBackupService worldBackups;
     private final Map<UUID, TempDelay> tempDelays = new ConcurrentHashMap<>();
+    private final Map<UUID, ScheduleOverride> scheduleOverrides = new ConcurrentHashMap<>();
+    private final Set<Integer> restartWarnedMinutes = ConcurrentHashMap.newKeySet();
+    private final Set<Integer> restartWarnedSeconds = ConcurrentHashMap.newKeySet();
+    private volatile long lastSlowTickMs = 0L;
+    private volatile long lastWorldBackupBaseline = 0L;
+    private volatile long restartAt = 0L;
+    private volatile String lastAutoRestartKey = "";
+
+    /** 命中的延迟排程规则解析结果 */
+    public static final class ScheduleOverride {
+        public final String ruleId;
+        public final String ruleName;
+        public final int delayMs;
+        public final int jitterMs;
+        public final Integer displayPingMs;
+        public final LatencyMode mode;
+
+        ScheduleOverride(String ruleId, String ruleName, int delayMs, int jitterMs,
+                         Integer displayPingMs, LatencyMode mode) {
+            this.ruleId = ruleId;
+            this.ruleName = ruleName;
+            this.delayMs = delayMs;
+            this.jitterMs = jitterMs;
+            this.displayPingMs = displayPingMs;
+            this.mode = mode;
+        }
+    }
 
     /** 临时延迟：在指定截止时间前覆盖真实延迟与抖动 */
     public static final class TempDelay {
@@ -83,6 +117,7 @@ public final class LatencyService {
         this.backups = new BackupService(platform);
         this.metrics = new MetricsService();
         this.history = new ActionHistory(platform);
+        this.worldBackups = new WorldBackupService(platform);
         this.permissions.setChangeListener(() -> platform.executeOnServerThread(() -> {
             for (PlayerSession s : sessions.values()) {
                 platform.resendCommands(s.uuid);
@@ -149,6 +184,10 @@ public final class LatencyService {
             }
         }
         svc.sessions.clear();
+        try {
+            svc.worldBackups.shutdown();
+        } catch (Throwable ignored) {
+        }
         svc.permissions.shutdown();
         svc.configs.save();
         svc.platform.info("KXC's service 已停止");
@@ -208,6 +247,10 @@ public final class LatencyService {
 
     public ActionHistory actionHistory() {
         return history;
+    }
+
+    public WorldBackupService worldBackups() {
+        return worldBackups;
     }
 
     /** 服务器启动后（全部模组命令注册完成）扫描并接管命令树的权限判定 */
@@ -277,6 +320,14 @@ public final class LatencyService {
             }
             tempDelays.remove(uuid, temp);
         }
+        ScheduleOverride ov = scheduleOverrides.get(uuid);
+        if (ov != null) {
+            LatencyMode om = ov.mode == null ? LatencyMode.BOTH : ov.mode;
+            if (!om.appliesReal()) {
+                return RealDelay.ZERO;
+            }
+            return new RealDelay(ov.delayMs, ov.jitterMs);
+        }
         PlayerProfile p = s.profile;
         if (p == null || !p.realActive()) {
             return RealDelay.ZERO;
@@ -287,27 +338,316 @@ public final class LatencyService {
     /** 每 tick 调用：采样性能指标、清理过期临时延迟，并维持显示层 ping 覆盖 */
     public void tick() {
         metrics.onTick(sessions.size());
+        long nowMs = System.currentTimeMillis();
         if (!tempDelays.isEmpty()) {
-            long now = System.currentTimeMillis();
             for (Map.Entry<UUID, TempDelay> e : tempDelays.entrySet()) {
-                if (e.getValue().until <= now) {
+                if (e.getValue().until <= nowMs) {
                     tempDelays.remove(e.getKey(), e.getValue());
                 }
+            }
+        }
+        if (nowMs - lastSlowTickMs >= 1000L) {
+            lastSlowTickMs = nowMs;
+            try {
+                slowTick(nowMs);
+            } catch (Throwable e) {
+                platform.warn("排程任务执行异常: " + e.getMessage());
             }
         }
         if (sessions.isEmpty()) {
             return;
         }
         for (PlayerSession s : sessions.values()) {
-            PlayerProfile p = s.profile;
-            if (s.pingField == null || p == null || !p.displayActive()) {
+            if (s.pingField == null) {
                 continue;
             }
-            int v = p.effectiveDisplayPing();
-            if (s.pingField.set(s.playerHandle, v)) {
-                s.displayOverridden = true;
+            PlayerProfile p = s.profile;
+            ScheduleOverride ov = scheduleOverrides.get(s.uuid);
+            boolean display = false;
+            int v = 0;
+            if (ov != null) {
+                LatencyMode m = ov.mode == null ? LatencyMode.BOTH : ov.mode;
+                if (m.appliesDisplay()) {
+                    if (ov.displayPingMs != null) {
+                        display = true;
+                        v = ov.displayPingMs;
+                    } else if (p != null && p.displayActive()) {
+                        display = true;
+                        v = p.effectiveDisplayPing();
+                    }
+                }
+            } else if (p != null && p.displayActive()) {
+                display = true;
+                v = p.effectiveDisplayPing();
+            }
+            if (display) {
+                if (s.pingField.set(s.playerHandle, v)) {
+                    s.displayOverridden = true;
+                }
+            } else if (s.displayOverridden) {
+                s.pingField.set(s.playerHandle, 0);
+                s.displayOverridden = false;
+                platform.refreshPingDisplay();
             }
         }
+    }
+
+    /** 每秒执行一次：延迟排程切换、定时重启倒计时、自动世界备份 */
+    private void slowTick(long nowMs) {
+        LatencyConfig cfg = configs.snapshot();
+        Set<UUID> online = new HashSet<>();
+        for (PlayerSession s : sessions.values()) {
+            online.add(s.uuid);
+        }
+        scheduleOverrides.keySet().retainAll(online);
+        if (online.isEmpty()) {
+            // 没有在线玩家时不需要计算规则，但继续执行定时任务
+        } else {
+            LocalDateTime now = LocalDateTime.now();
+            int minuteOfDay = now.getHour() * 60 + now.getMinute();
+            int dow = now.getDayOfWeek().getValue();
+            for (PlayerSession s : sessions.values()) {
+                String dim = DimensionAccess.dimensionId(s.playerHandle);
+                ScheduleRule best = null;
+                if (cfg.schedules != null) {
+                    for (ScheduleRule r : cfg.schedules) {
+                        if (r == null || !r.enabled) {
+                            continue;
+                        }
+                        if (!dayMatches(r.days, dow) || !timeMatches(r.start, r.end, minuteOfDay)) {
+                            continue;
+                        }
+                        if (!dimensionMatches(r.dimension, dim)) {
+                            continue;
+                        }
+                        if (best == null || r.priority > best.priority) {
+                            best = r;
+                        }
+                    }
+                }
+                if (best == null) {
+                    scheduleOverrides.remove(s.uuid);
+                    continue;
+                }
+                ScheduleOverride ov = toScheduleOverride(best, cfg, s);
+                ScheduleOverride prev = scheduleOverrides.put(s.uuid, ov);
+                if (prev == null || !prev.ruleId.equals(ov.ruleId) || prev.delayMs != ov.delayMs
+                        || prev.jitterMs != ov.jitterMs) {
+                    platform.info("[延迟排程] 玩家 " + s.name + " 应用规则「" + best.name + "」"
+                            + "（延迟 " + ov.delayMs + "ms，抖动 " + ov.jitterMs + "ms）");
+                }
+            }
+        }
+        slowRestart(cfg, nowMs);
+        if (cfg.autoWorldBackupEnabled) {
+            if (lastWorldBackupBaseline == 0L) {
+                lastWorldBackupBaseline = nowMs;
+            }
+            long intervalMs = Math.max(5, cfg.autoWorldBackupIntervalMinutes) * 60000L;
+            if (nowMs - lastWorldBackupBaseline >= intervalMs) {
+                lastWorldBackupBaseline = nowMs;
+                triggerWorldBackup("自动世界备份", cfg.autoWorldBackupKeep);
+            }
+        } else {
+            lastWorldBackupBaseline = 0L;
+        }
+    }
+
+    private ScheduleOverride toScheduleOverride(ScheduleRule r, LatencyConfig cfg, PlayerSession s) {
+        int delay = r.delayMs;
+        int jitter = r.jitterMs;
+        Integer display = r.displayPingMs;
+        LatencyMode mode = r.mode;
+        if (r.preset != null && !r.preset.isEmpty() && cfg.presets != null) {
+            LatencyConfig.Preset pr = cfg.presets.get(r.preset);
+            if (pr != null) {
+                delay = pr.delayMs;
+                jitter = pr.jitterMs;
+                if (display == null) {
+                    display = pr.displayPingMs;
+                }
+                if (mode == null) {
+                    mode = pr.mode;
+                }
+            }
+        }
+        if (mode == null) {
+            PlayerProfile p = s.profile;
+            mode = (p != null && p.mode != null) ? p.mode
+                    : (cfg.defaultMode == null ? LatencyMode.BOTH : cfg.defaultMode);
+        }
+        return new ScheduleOverride(r.id, r.name, delay, jitter, display, mode);
+    }
+
+    private static boolean timeMatches(String start, String end, int minuteOfDay) {
+        if (!LatencyConfig.validHm(start) || !LatencyConfig.validHm(end) || start.equals(end)) {
+            return true;
+        }
+        int s = parseHm(start);
+        int e = parseHm(end);
+        if (s < e) {
+            return minuteOfDay >= s && minuteOfDay < e;
+        }
+        return minuteOfDay >= s || minuteOfDay < e;
+    }
+
+    private static int parseHm(String hm) {
+        return Integer.parseInt(hm.substring(0, 2)) * 60 + Integer.parseInt(hm.substring(3, 5));
+    }
+
+    private static boolean dayMatches(String days, int dow) {
+        if (days == null || days.isBlank()) {
+            return true;
+        }
+        for (String part : days.split(",")) {
+            if (part.trim().equals(String.valueOf(dow))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean dimensionMatches(String ruleDim, String playerDim) {
+        if (ruleDim == null || ruleDim.isBlank()) {
+            return true;
+        }
+        if (playerDim == null || playerDim.isEmpty()) {
+            return false;
+        }
+        for (String part : ruleDim.split(",")) {
+            String d = part.trim().toLowerCase(java.util.Locale.ROOT);
+            if (d.isEmpty()) {
+                continue;
+            }
+            if (playerDim.equalsIgnoreCase(d) || playerDim.equalsIgnoreCase("minecraft:" + d)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ---------------- 定时重启 ----------------
+
+    private void slowRestart(LatencyConfig cfg, long nowMs) {
+        if (restartAt > 0L) {
+            long remain = restartAt - nowMs;
+            if (remain <= 0L) {
+                restartAt = 0L;
+                restartWarnedMinutes.clear();
+                restartWarnedSeconds.clear();
+                platform.info("[定时重启] 倒计时结束，执行服务端停止（需由启动脚本自动拉起）");
+                audit.record("system", "定时重启", "执行重启", "server", "倒计时结束，发送 stop 命令");
+                platform.executeServerCommand("stop");
+                return;
+            }
+            int mins = (int) Math.ceil(remain / 60000.0);
+            if (mins <= cfg.autoRestartWarningMinutes && restartWarnedMinutes.add(mins)) {
+                broadcast("服务器将在 " + mins + " 分钟后重启");
+            }
+            long sec = remain / 1000L;
+            if ((sec == 10 || sec == 5) && restartWarnedSeconds.add((int) sec)) {
+                broadcast("服务器将在 " + sec + " 秒后重启");
+            }
+        } else if (cfg.autoRestartEnabled) {
+            LocalDateTime dt = LocalDateTime.now();
+            String hm = String.format("%02d:%02d", dt.getHour(), dt.getMinute());
+            String key = dt.toLocalDate() + " " + hm;
+            if (!key.equals(lastAutoRestartKey) && containsTime(cfg.autoRestartTimes, hm)) {
+                lastAutoRestartKey = key;
+                int seconds = Math.max(1, cfg.autoRestartWarningMinutes) * 60;
+                startRestart(seconds, "定时重启");
+            }
+        }
+    }
+
+    private static boolean containsTime(String times, String hm) {
+        if (times == null || hm == null) {
+            return false;
+        }
+        for (String part : times.split(",")) {
+            if (part.trim().equals(hm)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 开始重启倒计时（秒），结束时发送 stop；返回重启时间戳 */
+    public long startRestart(int seconds, String source) {
+        if (seconds < 1 || seconds > 86400) {
+            throw new IllegalArgumentException("倒计时秒数需在 1 ~ 86400 之间");
+        }
+        long now = System.currentTimeMillis();
+        restartAt = now + seconds * 1000L;
+        restartWarnedMinutes.clear();
+        restartWarnedSeconds.clear();
+        int mins = (int) Math.ceil(seconds / 60.0);
+        restartWarnedMinutes.add(mins);
+        String msg = seconds >= 60 ? ("服务器将在 " + mins + " 分钟后重启") : ("服务器将在 " + seconds + " 秒后重启");
+        broadcast(msg);
+        audit.record("system", "定时重启", source == null ? "开始倒计时" : source, "server", "倒计时 " + seconds + " 秒");
+        return restartAt;
+    }
+
+    public boolean cancelRestart() {
+        if (restartAt <= 0L) {
+            return false;
+        }
+        restartAt = 0L;
+        restartWarnedMinutes.clear();
+        restartWarnedSeconds.clear();
+        broadcast("服务器重启已取消");
+        audit.record("system", "定时重启", "取消重启倒计时", "server", "已取消");
+        return true;
+    }
+
+    public long restartAt() {
+        return restartAt;
+    }
+
+    public long restartRemainingSeconds() {
+        long r = restartAt;
+        if (r <= 0L) {
+            return 0L;
+        }
+        return Math.max(0L, (r - System.currentTimeMillis() + 999L) / 1000L);
+    }
+
+    public void broadcast(String message) {
+        if (message == null || message.isBlank()) {
+            return;
+        }
+        String clean = message.replace('\n', ' ').replace('\r', ' ').trim();
+        if (clean.length() > 200) {
+            clean = clean.substring(0, 200);
+        }
+        platform.executeServerCommand("say [KXC's service] " + clean);
+    }
+
+    // ---------------- 世界备份 ----------------
+
+    private void triggerWorldBackup(String reason, int keep) {
+        if (worldBackups.isRunning()) {
+            return;
+        }
+        audit.record("system", "世界备份", reason == null ? "世界备份" : reason, "world",
+                "开始备份，保留最近 " + Math.max(1, keep) + " 份");
+        worldBackups.backupAsync(keep, msg ->
+                audit.record("system", "世界备份", reason == null ? "世界备份" : reason, "world", msg));
+    }
+
+    /** 手动立即备份世界（异步执行） */
+    public String backupWorldNow() {
+        if (worldBackups.isRunning()) {
+            return "已有世界备份正在进行，请稍候";
+        }
+        int keep = configs.snapshot().autoWorldBackupKeep;
+        triggerWorldBackup("手动备份", keep);
+        return "已开始备份世界目录，较大存档需要一些时间，稍后刷新查看结果";
+    }
+
+    public ScheduleOverride scheduleOverride(UUID uuid) {
+        return uuid == null ? null : scheduleOverrides.get(uuid);
     }
 
     private void applyToSession(UUID uuid) {

@@ -53,6 +53,7 @@
         <span class="badge on">运行中</span>
       </div>
       <div class="dash-grid" id="dashStats"></div>
+      <div id="restartBanner" class="msg" hidden style="margin-top:10px"></div>
     </section>
 
     <section class="card quick-panel">
@@ -137,6 +138,28 @@
   var modeLabel = { REAL: '真实延迟', DISPLAY: '仅显示 ping', BOTH: '真实 + 显示' };
 
   function renderDash(state) {
+    var banner = $('#restartBanner');
+    if (banner) {
+      if (state.restarting) {
+        banner.hidden = false;
+        banner.innerHTML = '';
+        banner.appendChild(document.createTextNode('服务器将在 ' + state.restartRemainingSeconds + ' 秒后重启（倒计时结束执行 stop） '));
+        var cbtn = el('button', 'danger', '取消重启');
+        cbtn.addEventListener('click', async function () {
+          try {
+            await KXC.api('/api/system/restart', { method: 'DELETE' });
+            KXC.toast('已取消重启倒计时');
+            await KXC.refresh(false);
+          } catch (e) {
+            if (e.message !== 'unauthorized') KXC.toast('取消失败：' + e.message);
+          }
+        });
+        banner.appendChild(cbtn);
+      } else {
+        banner.hidden = true;
+        banner.textContent = '';
+      }
+    }
     var cfg = state.config || {};
     var players = state.players || [];
     var online = players.filter(function (p) { return p.online; }).length;

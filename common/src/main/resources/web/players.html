@@ -251,7 +251,7 @@
       </div>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>时间</th><th>操作</th><th>目标</th><th>命令</th></tr></thead>
+          <thead><tr><th>时间</th><th>操作</th><th>目标</th><th>命令</th><th>撤销</th></tr></thead>
           <tbody id="historyBody"></tbody>
         </table>
       </div>
@@ -499,7 +499,7 @@
       if (!list.length) {
         var tr = document.createElement('tr');
         var td = el('td', 'empty', '暂无操作记录。');
-        td.colSpan = 4;
+        td.colSpan = 5;
         tr.appendChild(td);
         tb.appendChild(tr);
         return;
@@ -514,13 +514,41 @@
         var tdCmd = document.createElement('td');
         tdCmd.appendChild(el('code', 'mono', h.command));
         row.appendChild(tdCmd);
+        var tdUndo = el('td', 'nowrap');
+        if (h.undoCommand && h.id) {
+          if (h.undone) {
+            tdUndo.appendChild(el('span', 'badge off', '已撤销'));
+          } else {
+            var ub = el('button', null, '撤销');
+            ub.type = 'button';
+            ub.title = '执行反向命令：' + h.undoCommand;
+            ub.addEventListener('click', async function () {
+              if (!window.confirm('确定撤销该操作？\n将执行：' + h.undoCommand)) return;
+              ub.disabled = true;
+              try {
+                var res = await KXC.api('/api/player-history/undo', { method: 'POST', body: JSON.stringify({ id: h.id }) });
+                KXC.toast(res.message || '已撤销');
+                await loadHistory();
+              } catch (e) {
+                if (e.message !== 'unauthorized') KXC.toast('撤销失败：' + e.message);
+                ub.disabled = false;
+              }
+            });
+            tdUndo.appendChild(ub);
+          }
+        } else if (h.undoCommand) {
+          tdUndo.appendChild(el('span', 'badge off', '不支持撤销'));
+        } else {
+          tdUndo.appendChild(el('span', 'badge off', '不可撤销'));
+        }
+        row.appendChild(tdUndo);
         tb.appendChild(row);
       });
     } catch (e) {
       if (e.message !== 'unauthorized') {
         var tr = document.createElement('tr');
         var td = el('td', 'empty', '读取操作历史失败：' + e.message);
-        td.colSpan = 4;
+        td.colSpan = 5;
         tr.appendChild(td);
         $('#historyBody').appendChild(tr);
       }

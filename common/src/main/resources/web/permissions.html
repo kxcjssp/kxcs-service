@@ -57,6 +57,7 @@
           <button id="permImportBtn" type="button">导入模板</button>
           <input id="permImportFile" type="file" accept=".json,application/json" hidden>
           <button id="permCopyBtn" type="button">复制玩家权限</button>
+          <button id="permBatchBtn" type="button">批量套用等级模板</button>
           <button id="permResetBtn" class="danger" type="button">恢复默认模板</button>
         </div>
       </div>
@@ -520,16 +521,45 @@
     $('#permCopyBtn').addEventListener('click', async function () {
       var from = window.prompt('来源玩家名称（需已有权限配置）:');
       if (!from) return;
-      var to = window.prompt('目标玩家名称:');
+      var to = window.prompt('目标玩家名称（可用英文逗号分隔多个玩家，批量套用）:');
       if (!to) return;
+      var parts = to.split(/[,，\n]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!parts.length) return;
       try {
-        await post({ action: 'copy_player', fromName: from.trim(), toName: to.trim() });
+        if (parts.length > 1) {
+          var res = await post({ action: 'copy_player', fromName: from.trim(), targets: parts });
+          initPlayerDraft();
+          renderPlayerSelect();
+          renderAll();
+          KXC.toast(res && res.message ? res.message : ('已批量套用给 ' + parts.length + ' 位玩家'));
+        } else {
+          await post({ action: 'copy_player', fromName: from.trim(), toName: parts[0] });
+          initPlayerDraft();
+          renderPlayerSelect();
+          renderAll();
+          KXC.toast('已复制玩家权限配置');
+        }
+      } catch (e) {
+        if (e.message !== 'unauthorized') KXC.toast('复制失败: ' + e.message);
+      }
+    });
+    $('#permBatchBtn').addEventListener('click', async function () {
+      var levelRaw = window.prompt('要套用的权限等级（0~4）:', String(currentLevel || 0));
+      if (levelRaw === null) return;
+      var level = parseInt(levelRaw, 10);
+      if (isNaN(level) || level < 0 || level > 4) { KXC.toast('权限等级必须在 0~4 之间'); return; }
+      var playersRaw = window.prompt('目标玩家名称（多个用英文逗号分隔，最多 50 位；将套用等级 ' + level + ' 模板，保留各自单独规则）:');
+      if (!playersRaw) return;
+      var names = playersRaw.split(/[,，\n]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!names.length) return;
+      try {
+        var res = await post({ action: 'batch_set_level', level: level, players: names });
         initPlayerDraft();
         renderPlayerSelect();
         renderAll();
-        KXC.toast('已复制玩家权限配置');
+        KXC.toast(res && res.message ? res.message : ('已为 ' + names.length + ' 位玩家套用等级模板'));
       } catch (e) {
-        if (e.message !== 'unauthorized') KXC.toast('复制失败: ' + e.message);
+        if (e.message !== 'unauthorized') KXC.toast('批量套用失败: ' + e.message);
       }
     });
     $('#permResetBtn').addEventListener('click', async function () {

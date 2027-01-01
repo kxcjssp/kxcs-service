@@ -131,6 +131,41 @@
         <div class="panel-desc" id="tokenMsg" style="margin-top:8px">更换后立即生效，旧令牌随即失效，当前浏览器会自动切换为新令牌；令牌值不会写入审计日志。</div>
       </div>
 
+      <div class="settings-group">
+        <div class="settings-group-title">定时重启与自动世界备份</div>
+        <div class="settings-grid">
+          <label class="settings-check-row">
+            <input id="cfgAutoRestartEnabled" type="checkbox">
+            <span><b>启用定时重启</b><small>到达设定时间后在游戏内广播倒计时，倒计时结束执行 stop 停止服务端；如需自动重新拉起请配合启动脚本 / 进程守护使用</small></span>
+          </label>
+          <label class="field">
+            <span class="label">重启时间点（HH:mm，多个用英文逗号分隔，最多 24 个）</span>
+            <input id="cfgAutoRestartTimes" type="text" placeholder="04:00,16:00" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="label">到点后广播倒计时（分钟，1 ~ 60）</span>
+            <input id="cfgAutoRestartWarning" type="number" min="1" max="60" step="1">
+          </label>
+          <label class="settings-check-row">
+            <input id="cfgAutoWorldBackupEnabled" type="checkbox">
+            <span><b>启用自动世界备份</b><small>按间隔把世界目录（server.properties 的 level-name）打包为 zip 存放到 backups/kxcs-world/，由后台线程执行</small></span>
+          </label>
+          <label class="field">
+            <span class="label">备份间隔（分钟，5 ~ 1440）</span>
+            <input id="cfgAutoWorldBackupInterval" type="number" min="5" max="1440" step="1">
+          </label>
+          <label class="field">
+            <span class="label">保留最近备份数量（1 ~ 50）</span>
+            <input id="cfgAutoWorldBackupKeep" type="number" min="1" max="50" step="1">
+          </label>
+        </div>
+        <div class="btn-row" style="margin-top:10px">
+          <button id="manualRestartBtn" class="danger" type="button">立即重启（倒计时 10 秒）</button>
+          <button id="cancelRestartBtn" type="button">取消重启倒计时</button>
+          <span class="settings-msg" id="restartMsg"></span>
+        </div>
+      </div>
+
       <div class="settings-save-row">
         <span class="settings-msg" id="settingsMsg"></span>
         <button id="settingsSaveBtn" class="primary" type="button">保存设置</button>
@@ -158,6 +193,12 @@
     $('#cfgConsoleAllowRemote').checked = !!data.consoleAllowRemote;
     $('#cfgExperimentalFeatures').checked = !!data.experimentalFeatures;
     $('#cfgSessionTimeout').value = data.sessionTimeoutMinutes !== undefined && data.sessionTimeoutMinutes !== null ? data.sessionTimeoutMinutes : 120;
+    $('#cfgAutoRestartEnabled').checked = !!data.autoRestartEnabled;
+    $('#cfgAutoRestartTimes').value = data.autoRestartTimes || '04:00';
+    $('#cfgAutoRestartWarning').value = data.autoRestartWarningMinutes || 5;
+    $('#cfgAutoWorldBackupEnabled').checked = !!data.autoWorldBackupEnabled;
+    $('#cfgAutoWorldBackupInterval').value = data.autoWorldBackupIntervalMinutes || 60;
+    $('#cfgAutoWorldBackupKeep').value = data.autoWorldBackupKeep || 5;
     $('#settingsMsg').textContent = '当前版本 ' + (data.version || '') + ' · 配置文件：' + (data.configFile || 'config/player-latency.json');
   }
 
@@ -185,7 +226,13 @@
       consoleEnabled: $('#cfgConsoleEnabled').checked,
       consoleAllowRemote: $('#cfgConsoleAllowRemote').checked,
       experimentalFeatures: $('#cfgExperimentalFeatures').checked,
-      sessionTimeoutMinutes: Math.floor(Number($('#cfgSessionTimeout').value))
+      sessionTimeoutMinutes: Math.floor(Number($('#cfgSessionTimeout').value)),
+      autoRestartEnabled: $('#cfgAutoRestartEnabled').checked,
+      autoRestartTimes: $('#cfgAutoRestartTimes').value.trim(),
+      autoRestartWarningMinutes: Math.floor(Number($('#cfgAutoRestartWarning').value)),
+      autoWorldBackupEnabled: $('#cfgAutoWorldBackupEnabled').checked,
+      autoWorldBackupIntervalMinutes: Math.floor(Number($('#cfgAutoWorldBackupInterval').value)),
+      autoWorldBackupKeep: Math.floor(Number($('#cfgAutoWorldBackupKeep').value))
     };
     if (current && current.webEnabled && !payload.webEnabled) {
       if (!window.confirm('关闭 Web 控制台后，本页面也将无法访问，需要手动编辑 config/player-latency.json 才能恢复。确定继续？')) {
@@ -228,6 +275,26 @@
       }
     } finally {
       btn.disabled = false;
+    }
+  });
+
+  $('#manualRestartBtn').addEventListener('click', async function () {
+    if (!window.confirm('确定在 10 秒后重启（停止）服务端吗？\n将向所有玩家广播倒计时，结束前可在本页取消。')) return;
+    try {
+      var data = await KXC.api('/api/system/restart', { method: 'POST', body: JSON.stringify({ seconds: 10, confirm: true }) });
+      $('#restartMsg').textContent = data.message || '已开始重启倒计时';
+      KXC.toast('已开始重启倒计时');
+    } catch (e) {
+      if (e.message !== 'unauthorized') { $('#restartMsg').textContent = '重启失败：' + e.message; KXC.toast('重启失败：' + e.message); }
+    }
+  });
+  $('#cancelRestartBtn').addEventListener('click', async function () {
+    try {
+      var data = await KXC.api('/api/system/restart', { method: 'DELETE' });
+      $('#restartMsg').textContent = data.message || '已处理';
+      KXC.toast(data.cancelled ? '已取消重启倒计时' : '当前没有进行中的重启');
+    } catch (e) {
+      if (e.message !== 'unauthorized') KXC.toast('取消失败：' + e.message);
     }
   });
 
