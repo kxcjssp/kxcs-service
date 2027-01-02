@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "kxcjsspmcservice",
+  "version": "${version}",
+  "name": "KXC's service",
+  "description": "自定义各个玩家的延迟，顺便提供方便的服务端管理（支持单人游戏和局域网联机）。",
+  "authors": ["kxcjssp"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.kxcjssp.kxcsservice.platform.fabric.FabricEntry"]
+  },
+  "mixins": [
+    "kxcs-fabric-v1_20.mixins.json",
+    "kxcs-fabric-v1_21.mixins.json",
+    "kxcs-fabric-v26.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.21",
+    "minecraft": ">=1.20 <27",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
+}

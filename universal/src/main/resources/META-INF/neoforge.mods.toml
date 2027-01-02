@@ -1,0 +1,31 @@
+modLoader="javafml"
+loaderVersion="[0,)"
+license="MIT"
+
+[[mixins]]
+    config="kxcs-neoforge-v1_21.mixins.json"
+
+[[mixins]]
+    config="kxcs-neoforge-v26.mixins.json"
+
+[[mods]]
+modId="kxcjsspmcservice"
+version="${version}"
+displayName="KXC's service"
+authors="kxcjssp"
+displayTest="IGNORE_ALL_VERSION"
+description='''自定义各个玩家的延迟，顺便提供方便的服务端管理（支持单人游戏和局域网联机）。'''
+
+[[dependencies.kxcjsspmcservice]]
+    modId="minecraft"
+    type="required"
+    versionRange="[1.21,27)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.kxcjsspmcservice]]
+    modId="neoforge"
+    type="required"
+    versionRange="[21,)"
+    ordering="NONE"
+    side="BOTH"

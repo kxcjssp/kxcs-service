@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.kxcjssp.kxcsservice.platform.forge.v1_20.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "plugin": "com.kxcjssp.kxcsservice.platform.MixinVersionPlugin",
+  "mixins": [
+    "ConnectionChannelActiveMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

@@ -1,0 +1,18 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="kxcjsspmcservice"
+version="${version}"
+displayName="KXC's service"
+authors="kxcjssp"
+displayTest="IGNORE_ALL_VERSION"
+description='''自定义各个玩家的延迟，顺便提供方便的服务端管理（支持单人游戏和局域网联机）。'''
+
+[[dependencies.kxcjsspmcservice]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20,27)"
+    ordering="NONE"
+    side="BOTH"

@@ -38,7 +38,7 @@ configurations.configureEach { cfg ->
 
 sourceSets {
     main {
-        java.srcDirs += ['../../common/src/main/java', '../shared/src/main/java']
+        java.srcDirs += ['../../common/src/main/java']
         resources.srcDirs += ['../../common/src/main/resources']
     }
 }
