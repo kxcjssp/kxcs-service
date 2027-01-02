@@ -171,7 +171,7 @@ public final class UpdateChecker {
         c.setConnectTimeout(4000);
         c.setReadTimeout(6000);
         c.setRequestMethod("GET");
-        c.setRequestProperty("User-Agent", "kxcs-service/1.0.0 (Minecraft server mod update checker)");
+        c.setRequestProperty("User-Agent", "kxcs-service/1.1.0 (Minecraft server mod update checker)");
         c.setRequestProperty("Accept", "application/json");
         try {
             int code = c.getResponseCode();
