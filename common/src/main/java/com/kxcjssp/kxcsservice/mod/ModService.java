@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.kxcjssp.kxcsservice.platform.EntrySupport;
 import com.kxcjssp.kxcsservice.config.ConfigManager;
 import com.kxcjssp.kxcsservice.core.Platform;
 
@@ -453,93 +454,120 @@ public final class ModService {
         return isSelfModId(readMeta(jar).id);
     }
 
-    /** 读取模组 jar 声明的必需前置依赖 ID 列表（Fabric depends / Forge 与 NeoForge dependencies） */
+    /** 读取模组 jar 声明的必需前置依赖 ID 列表（按当前加载器只读取对应元数据，避免 universal jar 混读其它加载器依赖） */
     static List<String> readDependencies(Path jar, String selfId) {
         List<String> out = new ArrayList<>();
         Set<String> ignored = new HashSet<>(Set.of("minecraft", "java", "fabricloader", "forge", "neoforge", "fml"));
         if (selfId != null && !selfId.isEmpty()) {
             ignored.add(selfId.toLowerCase(Locale.ROOT));
         }
+        String loader = EntrySupport.currentLoader();
         try (ZipFile zf = new ZipFile(jar.toFile())) {
             ZipEntry fabric = zf.getEntry("fabric.mod.json");
-            if (fabric != null) {
-                try {
-                    JsonElement el = JsonParser.parseString(readEntry(zf, fabric));
-                    if (el.isJsonObject()) {
-                        JsonObject o = el.getAsJsonObject();
-                        if (o.has("depends") && o.get("depends").isJsonObject()) {
-                            for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("depends").entrySet()) {
-                                String id = e.getKey() == null ? "" : e.getKey().trim().toLowerCase(Locale.ROOT);
-                                if (!id.isEmpty() && !ignored.contains(id) && !out.contains(id)) {
-                                    out.add(id);
-                                }
-                            }
-                        }
+            ZipEntry neo = zf.getEntry("META-INF/neoforge.mods.toml");
+            ZipEntry forge = zf.getEntry("META-INF/mods.toml");
+            try {
+                if ("fabric".equals(loader)) {
+                    if (fabric != null) {
+                        parseFabricDeps(readEntry(zf, fabric), ignored, out);
+                    } else if (forge != null) {
+                        parseTomlDeps(readEntry(zf, forge), ignored, out);
+                    } else if (neo != null) {
+                        parseTomlDeps(readEntry(zf, neo), ignored, out);
                     }
-                } catch (Throwable ignoredErr) {
-                }
-            }
-            ZipEntry toml = zf.getEntry("META-INF/neoforge.mods.toml");
-            if (toml == null) {
-                toml = zf.getEntry("META-INF/mods.toml");
-            }
-            if (toml != null) {
-                String text = readEntry(zf, toml);
-                String depId = null;
-                boolean required = false;
-                String section = "";
-                for (String rawLine : text.split("\\R", -1)) {
-                    String line = rawLine.trim();
-                    if (line.isEmpty() || line.startsWith("#")) {
-                        continue;
+                } else if ("neoforge".equals(loader)) {
+                    ZipEntry t = neo != null ? neo : forge;
+                    if (t != null) {
+                        parseTomlDeps(readEntry(zf, t), ignored, out);
+                    } else if (fabric != null) {
+                        parseFabricDeps(readEntry(zf, fabric), ignored, out);
                     }
-                    if (line.startsWith("[[")) {
-                        if (depId != null && required) {
-                            addDep(out, ignored, depId);
-                        }
-                        depId = null;
-                        required = false;
-                        String inner = line.substring(2);
-                        int close = inner.indexOf("]]");
-                        if (close >= 0) {
-                            inner = inner.substring(0, close).trim();
-                        }
-                        section = inner.toLowerCase(Locale.ROOT);
-                        continue;
-                    }
-                    if (line.startsWith("[")) {
-                        if (depId != null && required) {
-                            addDep(out, ignored, depId);
-                        }
-                        depId = null;
-                        required = false;
-                        section = "";
-                        continue;
-                    }
-                    if (!section.startsWith("dependencies.")) {
-                        continue;
-                    }
-                    int eq = line.indexOf('=');
-                    if (eq <= 0) {
-                        continue;
-                    }
-                    String key = line.substring(0, eq).trim();
-                    String val = parseTomlScalar(line.substring(eq + 1).trim());
-                    if (key.equals("modId")) {
-                        depId = val.toLowerCase(Locale.ROOT);
-                    } else if (key.equals("mandatory") && "true".equalsIgnoreCase(val)) {
-                        required = true;
-                    } else if (key.equals("type") && "required".equalsIgnoreCase(val)) {
-                        required = true;
+                } else {
+                    if (forge != null) {
+                        parseTomlDeps(readEntry(zf, forge), ignored, out);
+                    } else if (neo != null) {
+                        parseTomlDeps(readEntry(zf, neo), ignored, out);
+                    } else if (fabric != null) {
+                        parseFabricDeps(readEntry(zf, fabric), ignored, out);
                     }
                 }
-                if (depId != null && required) {
-                    addDep(out, ignored, depId);
-                }
+            } catch (Throwable ignoredErr) {
             }
         } catch (Throwable ignoredErr) {
         }
         return out;
+    }
+
+    private static void parseFabricDeps(String text, Set<String> ignored, List<String> out) {
+        try {
+            JsonElement el = JsonParser.parseString(text);
+            if (el.isJsonObject()) {
+                JsonObject o = el.getAsJsonObject();
+                if (o.has("depends") && o.get("depends").isJsonObject()) {
+                    for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("depends").entrySet()) {
+                        String id = e.getKey() == null ? "" : e.getKey().trim().toLowerCase(Locale.ROOT);
+                        if (!id.isEmpty() && !ignored.contains(id) && !out.contains(id)) {
+                            out.add(id);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignoredErr) {
+        }
+    }
+
+    private static void parseTomlDeps(String text, Set<String> ignored, List<String> out) {
+        String depId = null;
+        boolean required = false;
+        String section = "";
+        for (String rawLine : text.split("\\R", -1)) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            if (line.startsWith("[[")) {
+                if (depId != null && required) {
+                    addDep(out, ignored, depId);
+                }
+                depId = null;
+                required = false;
+                String inner = line.substring(2);
+                int close = inner.indexOf("]]");
+                if (close >= 0) {
+                    inner = inner.substring(0, close).trim();
+                }
+                section = inner.toLowerCase(Locale.ROOT);
+                continue;
+            }
+            if (line.startsWith("[")) {
+                if (depId != null && required) {
+                    addDep(out, ignored, depId);
+                }
+                depId = null;
+                required = false;
+                section = "";
+                continue;
+            }
+            if (!section.startsWith("dependencies.")) {
+                continue;
+            }
+            int eq = line.indexOf('=');
+            if (eq <= 0) {
+                continue;
+            }
+            String key = line.substring(0, eq).trim();
+            String val = parseTomlScalar(line.substring(eq + 1).trim());
+            if (key.equals("modId")) {
+                depId = val.toLowerCase(Locale.ROOT);
+            } else if (key.equals("mandatory") && "true".equalsIgnoreCase(val)) {
+                required = true;
+            } else if (key.equals("type") && "required".equalsIgnoreCase(val)) {
+                required = true;
+            }
+        }
+        if (depId != null && required) {
+            addDep(out, ignored, depId);
+        }
     }
 
     private static void addDep(List<String> out, Set<String> ignored, String depId) {
@@ -553,20 +581,34 @@ public final class ModService {
         if (fallbackName.toLowerCase(Locale.ROOT).endsWith(".jar")) {
             fallbackName = fallbackName.substring(0, fallbackName.length() - 4);
         }
+        String loader = EntrySupport.currentLoader();
         try (ZipFile zf = new ZipFile(jar.toFile())) {
             ZipEntry fabric = zf.getEntry("fabric.mod.json");
-            if (fabric != null) {
-                Meta m = parseFabricJson(readEntry(zf, fabric));
-                if (m.id != null || m.name != null) {
-                    return m;
+            ZipEntry neo = zf.getEntry("META-INF/neoforge.mods.toml");
+            ZipEntry forge = zf.getEntry("META-INF/mods.toml");
+            String[] order;
+            if ("fabric".equals(loader)) {
+                order = new String[]{"fabric.mod.json", "META-INF/mods.toml", "META-INF/neoforge.mods.toml"};
+            } else if ("neoforge".equals(loader)) {
+                order = new String[]{"META-INF/neoforge.mods.toml", "META-INF/mods.toml", "fabric.mod.json"};
+            } else {
+                order = new String[]{"META-INF/mods.toml", "META-INF/neoforge.mods.toml", "fabric.mod.json"};
+            }
+            for (String name : order) {
+                ZipEntry entry;
+                if ("fabric.mod.json".equals(name)) {
+                    entry = fabric;
+                } else if ("META-INF/neoforge.mods.toml".equals(name)) {
+                    entry = neo;
+                } else {
+                    entry = forge;
                 }
-            }
-            ZipEntry toml = zf.getEntry("META-INF/neoforge.mods.toml");
-            if (toml == null) {
-                toml = zf.getEntry("META-INF/mods.toml");
-            }
-            if (toml != null) {
-                Meta m = parseToml(readEntry(zf, toml));
+                if (entry == null) {
+                    continue;
+                }
+                Meta m = "fabric.mod.json".equals(name)
+                        ? parseFabricJson(readEntry(zf, entry))
+                        : parseToml(readEntry(zf, entry));
                 if (m.id != null || m.name != null) {
                     return m;
                 }
