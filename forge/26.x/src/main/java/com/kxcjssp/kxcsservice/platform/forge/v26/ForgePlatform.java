@@ -93,8 +93,21 @@ public final class ForgePlatform implements Platform {
         return future;
     }
 
+    /** 26.4.1 起 Commands 不再暴露 getDispatcher，改由命令注册事件回调直接缓存派发器。 */
+    private static volatile Object capturedDispatcher;
+
+    public static void captureDispatcher(Object dispatcher) {
+        if (dispatcher != null) {
+            capturedDispatcher = dispatcher;
+        }
+    }
+
     @Override
     public Object commandDispatcherHandle() {
+        Object captured = capturedDispatcher;
+        if (captured != null) {
+            return captured;
+        }
         try {
             Object cmds = server.getCommands();
             if (cmds == null) {

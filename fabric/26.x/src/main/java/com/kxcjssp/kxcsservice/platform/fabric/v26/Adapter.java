@@ -54,7 +54,13 @@ public final class Adapter {
                 s.tick();
             }
         });
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
-                PlayerLatencyCommands.register(dispatcher));
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            FabricPlatform.captureDispatcher(dispatcher);
+            PlayerLatencyCommands.register(dispatcher);
+            LatencyService svc = LatencyService.peek();
+            if (svc != null) {
+                svc.permissionGate().install(dispatcher);
+            }
+        });
     }
 }
