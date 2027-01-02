@@ -1,7 +1,9 @@
 package com.kxcjssp.kxcsservice.platform.fabric.v26;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
 import com.kxcjssp.kxcsservice.command.CommandHandler;
 import com.kxcjssp.kxcsservice.command.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
@@ -17,10 +19,54 @@ public final class PlayerLatencyCommands {
     }
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        registerWith(dispatcher, resolveArgType());
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static <T> void registerWith(CommandDispatcher<CommandSourceStack> dispatcher, ArgumentType<T> argType) {
         dispatcher.register(Commands.literal("plag")
                 .executes(ctx -> run(ctx.getSource(), ""))
-                .then(Commands.argument("args", StringArgumentType.greedyString())
-                        .executes(ctx -> run(ctx.getSource(), StringArgumentType.getString(ctx, "args")))));
+                .then(Commands.argument("args", argType)
+                        .executes(ctx -> run(ctx.getSource(), rawArgs(ctx)))));
+    }
+
+    /**
+     * 26.4.1 起命令建议序列化要求参数类型实现 SerializableArgument（StringArgumentType 会触发 Invalid argument type: string()）；
+     * 26.1.x 没有 MessageArgument#message()，此时回退到 StringArgumentType.greedyString()。
+     */
+    private static ArgumentType<?> resolveArgType() {
+        try {
+            Class<?> ma = Class.forName("net.minecraft.commands.arguments.MessageArgument");
+            java.lang.reflect.Method m = ma.getMethod("message");
+            Object r = m.invoke(null);
+            if (r instanceof ArgumentType<?> at) {
+                return at;
+            }
+        } catch (Throwable ignored) {
+        }
+        return StringArgumentType.greedyString();
+    }
+
+    /** 26.x：Brigadier 的 StringArgumentType 在 26.4.1 命令建议序列化中不再受支持，改用可序列化的 MessageArgument 并反射取原文。 */
+    private static String rawArgs(CommandContext<CommandSourceStack> ctx) {
+        try {
+            Object v = ctx.getArgument("args", Object.class);
+            if (v instanceof String s) {
+                return s;
+            }
+            for (String mn : new String[]{"text", "getContents", "getString"}) {
+                try {
+                    Object r = v.getClass().getMethod(mn).invoke(v);
+                    if (r instanceof String s) {
+                        return s;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return String.valueOf(v);
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     private static int run(CommandSourceStack source, String raw) {
