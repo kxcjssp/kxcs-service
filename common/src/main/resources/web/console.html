@@ -169,9 +169,7 @@
     var cmd = input.value.trim();
     if (!cmd) return;
     input.value = '';
-    if (DANGEROUS.test(cmd) && !window.confirm('该命令可能影响服务器运行或玩家：
-"' + cmd + '"
-确定要执行吗？')) {
+    if (DANGEROUS.test(cmd) && !window.confirm('该命令可能影响服务器运行或玩家：\n"' + cmd + '"\n确定要执行吗？')) {
       input.value = cmd;
       return;
     }
