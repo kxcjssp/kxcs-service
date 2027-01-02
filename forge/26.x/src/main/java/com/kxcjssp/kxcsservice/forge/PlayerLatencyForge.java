@@ -71,6 +71,11 @@ public final class PlayerLatencyForge {
     }
 
     private void onCommands(RegisterCommandsEvent event) {
+        ForgePlatform.captureDispatcher(event.getDispatcher());
         PlayerLatencyForgeCommands.register(event.getDispatcher());
+        LatencyService svc = LatencyService.peek();
+        if (svc != null) {
+            svc.permissionGate().install(event.getDispatcher());
+        }
     }
 }

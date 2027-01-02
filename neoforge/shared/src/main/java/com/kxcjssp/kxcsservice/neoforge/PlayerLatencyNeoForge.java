@@ -112,6 +112,11 @@ public class PlayerLatencyNeoForge {
 
     @SubscribeEvent
     public void onCommands(RegisterCommandsEvent event) {
+        NeoForgePlatform.captureDispatcher(event.getDispatcher());
         PlayerLatencyNeoForgeCommands.register(event.getDispatcher());
+        LatencyService svc = LatencyService.peek();
+        if (svc != null) {
+            svc.permissionGate().install(event.getDispatcher());
+        }
     }
 }
